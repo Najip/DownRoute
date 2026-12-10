@@ -6,7 +6,7 @@ Made for browsers that have no "use an external download manager" setting, Brave
 
 ## Status
 
-Version 0.1 is new. The code builds, its unit tests pass, and the hook points were checked against the real Brave 1.101 (Chromium 159) APK. It has **not** had wide testing on devices yet, so expect rough edges and please report them.
+This is an early version. The code builds, its unit tests pass, and the hook points were checked against the real Brave 1.101 (Chromium 159) APK. It has **not** had wide testing on devices yet, so expect rough edges and please report them.
 
 ## What it does
 
@@ -37,10 +37,10 @@ Generic hand-off (link only): Free Download Manager, Download Navi, or any app y
 ## Install
 
 1. Download the APK from [Releases](https://github.com/Najip/DownRoute/releases):
-   - `modern` for current LSPosed (libxposed API 101 or newer),
+   - `api102` for current LSPosed (libxposed API 101 or newer; the number is the newest API the build targets),
    - `legacy` for older LSPosed (classic Xposed API 93 or newer).
 
-   Both are the same app; install only one. If unsure, try `modern` first: when the app says "Module is not active" although it is enabled, use `legacy`.
+   Both are the same app; install only one. If unsure, try `api102` first: when the app says "Module is not active" although it is enabled, use `legacy`.
 2. Enable DownRoute in LSPosed and tick your browsers.
 3. Force-stop each ticked browser once.
 4. Open DownRoute, choose the download manager, and tap **Send a test download**.

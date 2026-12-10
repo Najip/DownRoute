@@ -21,7 +21,7 @@ import io.github.najip.downroute.core.Keys;
 public final class Backend {
     private Backend() {}
 
-    public static final String API_NAME = "XposedBridge (legacy)";
+    public static final String API_NAME = "classic Xposed API";
 
     private static volatile boolean active;
 

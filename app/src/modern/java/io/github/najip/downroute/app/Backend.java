@@ -11,6 +11,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
+import io.github.najip.downroute.BuildConfig;
 import io.github.najip.downroute.core.Keys;
 
 /**
@@ -23,7 +24,7 @@ import io.github.najip.downroute.core.Keys;
 public final class Backend {
     private Backend() {}
 
-    public static final String API_NAME = "libxposed (modern)";
+    public static final String API_NAME = "libxposed API " + BuildConfig.XPOSED_API;
 
     private static volatile XposedService service;
     private static final CopyOnWriteArraySet<Runnable> LISTENERS = new CopyOnWriteArraySet<>();

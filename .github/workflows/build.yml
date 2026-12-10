@@ -135,11 +135,14 @@ jobs:
         id: apk
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
+          # The libxposed build is named after the API level it targets: "102.0.0" -> api102.
+          API="api$(grep -E '^xposed-api *=' gradle/libs.versions.toml | grep -oE '[0-9]+' | head -n 1)"
           mkdir -p out
-          cp app/build/outputs/apk/modern/release/app-modern-release.apk "out/DownRoute-${TAG}-modern.apk"
+          cp app/build/outputs/apk/modern/release/app-modern-release.apk "out/DownRoute-${TAG}-${API}.apk"
           cp app/build/outputs/apk/legacy/release/app-legacy-release.apk "out/DownRoute-${TAG}-legacy.apk"
           (cd out && sha256sum *.apk | tee SHA256SUMS.txt)
-          echo "modern=out/DownRoute-${TAG}-modern.apk" >> "$GITHUB_OUTPUT"
+          echo "api=${API}" >> "$GITHUB_OUTPUT"
+          echo "modern=out/DownRoute-${TAG}-${API}.apk" >> "$GITHUB_OUTPUT"
           echo "legacy=out/DownRoute-${TAG}-legacy.apk" >> "$GITHUB_OUTPUT"
 
       - name: Upload build artifact
@@ -159,7 +162,7 @@ jobs:
               echo ""
             fi
             echo "**Which file?**"
-            echo "- \`modern\`: current LSPosed (libxposed API 101 or newer)"
+            echo "- \`${{ steps.apk.outputs.api }}\`: current LSPosed (libxposed API 101 or newer)"
             echo "- \`legacy\`: older LSPosed (classic Xposed API 93 or newer)"
             echo ""
             echo "version: ${{ steps.meta.outputs.tag }} · versionCode: ${{ steps.meta.outputs.version_code }} · commit: ${GITHUB_SHA::7}"

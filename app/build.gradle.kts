@@ -9,6 +9,10 @@ val verCode = providers.gradleProperty("downroute.versionCode").get().toInt()
 // so a local build still installs, but cannot update a build signed with the real key.
 val ksPath: String? = System.getenv("DOWNROUTE_KEYSTORE")
 
+// libxposed API level this build is made for ("102.0.0" -> "102"). It names the build: the APK is
+// DownRoute-<version>-api102.apk, and the number follows the library version automatically.
+val xposedApi = libs.versions.xposed.api.get().substringBefore(".")
+
 android {
     namespace = "io.github.najip.downroute"
     compileSdk = 37
@@ -21,12 +25,15 @@ android {
         versionName = verName
     }
 
-    // One module, two builds: "modern" speaks the libxposed API (current LSPosed),
-    // "legacy" speaks the classic XposedBridge API for older LSPosed releases.
+    // One module, two builds. Inside the project they are the "modern" flavor (libxposed API,
+    // current LSPosed) and the "legacy" flavor (classic XposedBridge API, older LSPosed).
+    // Users see them as "api<number>" and "legacy".
     flavorDimensions += "api"
     productFlavors {
         create("modern") {
             dimension = "api"
+            versionNameSuffix = "-api$xposedApi"
+            buildConfigField("int", "XPOSED_API", xposedApi)
         }
         create("legacy") {
             dimension = "api"

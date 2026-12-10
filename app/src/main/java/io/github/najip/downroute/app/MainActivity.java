@@ -126,8 +126,8 @@ public class MainActivity extends AppCompatActivity {
 
         section("About");
         c = card();
-        item(c, "Version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") · "
-                + Backend.API_NAME, null);
+        item(c, "Version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
+                + "Built for the " + Backend.API_NAME, null);
         item(c, "Source code", SOURCE_URL, v -> open(SOURCE_URL));
     }
 

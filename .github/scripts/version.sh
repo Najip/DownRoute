@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 
 released="$(git tag -l 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n 1 || true)"
 wanted="$(grep -E '^downroute\.versionName=' gradle.properties | cut -d= -f2 | tr -d '\r')"
-wanted="${wanted:-0.1.0}"
+wanted="${wanted:-0.0.1}"
 
 if [[ -n "$released" ]]; then
   IFS='.' read -r major minor patch <<< "$released"
