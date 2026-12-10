@@ -1,0 +1,21 @@
+[versions]
+agp = "9.2.1"
+xposed-api = "102.0.0"
+xposed-service = "102.0.0"
+xposed-legacy = "82"
+material = "1.13.0"
+appcompat = "1.7.1"
+hiddenapibypass = "6.1"
+junit = "4.13.2"
+
+[plugins]
+agp-app = { id = "com.android.application", version.ref = "agp" }
+
+[libraries]
+libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "xposed-api" }
+libxposed-service = { group = "io.github.libxposed", name = "service", version.ref = "xposed-service" }
+xposed-legacy = { group = "de.robv.android.xposed", name = "api", version.ref = "xposed-legacy" }
+material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenapibypass" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }

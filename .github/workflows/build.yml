@@ -1,0 +1,211 @@
+name: Build
+
+# Every push to main builds both APKs and publishes them as the rolling "canary" pre-release.
+# A pre-release or a full release is made by running this workflow by hand (Run workflow) with
+# mode "pre" or "release", or by pushing a tag (v1.2.3 = release, v1.2.3-anything = pre-release).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "*.md"
+      - "LICENSE"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "*.md"
+      - "LICENSE"
+      - "docs/**"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Build mode"
+        type: choice
+        default: "ci"
+        options: [ci, pre, release]
+      tag:
+        description: "Tag name (e.g. v1.0.0; leave blank to auto-generate)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # A GitHub runner on purpose: the build takes about two minutes, and a public repository
+    # should not run pull requests on a private machine.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle (cached between builds)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Determine mode and version
+        id: meta
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BASE="v$(bash .github/scripts/version.sh)"
+          # Grows with every commit, so a newer build always installs over an older one.
+          VER_CODE="$(git rev-list --count HEAD)"
+
+          next_pre_tag() {
+            local max_n=0 n
+            for t in $(git tag -l "${BASE}-pre.*"); do
+              n="${t##*-pre.}"
+              if [[ "$n" =~ ^[0-9]+$ ]] && (( n > max_n )); then max_n="$n"; fi
+            done
+            echo "${BASE}-pre.$((max_n + 1))"
+          }
+
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            MODE="${INPUT_MODE}"
+            TAG="${INPUT_TAG}"
+            if [[ -z "$TAG" ]]; then
+              case "$MODE" in
+                release) TAG="${BASE}" ;;
+                pre)     TAG="$(next_pre_tag)" ;;
+                *)       TAG="${BASE}-canary-${SHORT_SHA}" ;;
+              esac
+            fi
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ "$TAG" == *-* ]]; then MODE="pre"; else MODE="release"; fi
+          else
+            MODE="ci"
+            TAG="${BASE}-canary-${SHORT_SHA}"
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.-]+)?$ ]]; then
+            echo "Tag '$TAG' is not of the form v1.2.3 or v1.2.3-suffix" >&2
+            exit 1
+          fi
+          {
+            echo "mode=${MODE}"
+            echo "tag=${TAG}"
+            echo "version_name=${TAG#v}"
+            echo "version_code=${VER_CODE}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the signing key
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "DOWNROUTE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            # Pull requests from forks, or the secret is not set: the APKs are signed with a
+            # throw-away debug key and cannot be installed over a properly signed build.
+            echo "::warning::No signing key available; building with a temporary debug key."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test and build both flavors
+        env:
+          DOWNROUTE_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          DOWNROUTE_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          DOWNROUTE_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon \
+            -Pdownroute.versionName="${{ steps.meta.outputs.version_name }}" \
+            -Pdownroute.versionCode="${{ steps.meta.outputs.version_code }}" \
+            :app:testModernDebugUnitTest :app:assembleModernRelease :app:assembleLegacyRelease
+
+      - name: Collect APKs
+        id: apk
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p out
+          cp app/build/outputs/apk/modern/release/app-modern-release.apk "out/DownRoute-${TAG}-modern.apk"
+          cp app/build/outputs/apk/legacy/release/app-legacy-release.apk "out/DownRoute-${TAG}-legacy.apk"
+          (cd out && sha256sum *.apk | tee SHA256SUMS.txt)
+          echo "modern=out/DownRoute-${TAG}-modern.apk" >> "$GITHUB_OUTPUT"
+          echo "legacy=out/DownRoute-${TAG}-legacy.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DownRoute-${{ steps.meta.outputs.tag }}
+          path: out/*.apk
+
+      - name: Write release notes
+        if: github.event_name != 'pull_request'
+        run: |
+          MODE="${{ steps.meta.outputs.mode }}"
+          {
+            if [[ "$MODE" == "ci" ]]; then
+              echo "CI build of the main branch. It may be broken; use it only to test."
+              echo "Only the newest canary is kept."
+              echo ""
+            fi
+            echo "**Which file?**"
+            echo "- \`modern\`: current LSPosed (libxposed API 101 or newer)"
+            echo "- \`legacy\`: older LSPosed (classic Xposed API 93 or newer)"
+            echo ""
+            echo "version: ${{ steps.meta.outputs.tag }} · versionCode: ${{ steps.meta.outputs.version_code }} · commit: ${GITHUB_SHA::7}"
+            if [[ "${{ steps.sign.outputs.signed }}" != "true" ]]; then
+              echo ""
+              echo "Signed with a temporary key: uninstall the previous build before installing this one."
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish canary (rolling)
+        if: steps.meta.outputs.mode == 'ci' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          # The release tag carries the run number so the same commit can be built twice.
+          REL_TAG="${TAG}-b${GITHUB_RUN_NUMBER}"
+          gh release create "$REL_TAG" "${{ steps.apk.outputs.modern }}" "${{ steps.apk.outputs.legacy }}" \
+            --prerelease --latest=false \
+            --target "${GITHUB_SHA}" \
+            --title "DownRoute canary ${TAG} (build ${GITHUB_RUN_NUMBER})" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+
+          # Only after the new one exists: remove the older canaries and their tags.
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name' \
+            | grep -E -- '-canary-' | grep -vxF "$REL_TAG" \
+            | while read -r OLD; do
+                gh release delete "$OLD" --yes --cleanup-tag >/dev/null 2>&1 \
+                  || echo "::warning::could not delete the old canary release $OLD"
+              done
+
+      - name: Publish pre-release or release
+        if: steps.meta.outputs.mode != 'ci'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          FLAGS=()
+          if [[ "${{ steps.meta.outputs.mode }}" == "pre" ]]; then FLAGS+=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.modern }}" "${{ steps.apk.outputs.legacy }}" --clobber
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" "${{ steps.apk.outputs.modern }}" "${{ steps.apk.outputs.legacy }}" \
+              "${FLAGS[@]}" \
+              --target "${GITHUB_SHA}" \
+              --title "DownRoute ${TAG}" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Follows the system: wallpaper colours on Android 12+, light/dark with the system. -->
+    <style name="Theme.DownRoute" parent="Theme.Material3.DynamicColors.DayNight.NoActionBar" />
+</resources>

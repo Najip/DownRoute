@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DownRoute</string>
+    <string name="module_description">Sends browser downloads straight to 1DM, ADM or another download manager.</string>
+</resources>

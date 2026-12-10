@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Browsers LSPosed pre-selects when the module is enabled. Any other app can be ticked. -->
+    <string-array name="xposed_scope">
+        <item>com.brave.browser</item>
+        <item>com.brave.browser_beta</item>
+        <item>com.brave.browser_nightly</item>
+        <item>com.android.chrome</item>
+        <item>com.chrome.beta</item>
+        <item>org.cromite.cromite</item>
+        <item>com.kiwibrowser.browser</item>
+        <item>com.duckduckgo.mobile.android</item>
+        <item>mark.via.gp</item>
+    </string-array>
+</resources>
