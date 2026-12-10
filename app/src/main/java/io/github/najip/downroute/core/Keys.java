@@ -18,6 +18,8 @@ public final class Keys {
     public static final String INCOGNITO = "incognito";
     public static final String SEND_HEADERS = "send_headers";
     public static final String TOAST = "toast";
+    /** Custom User-Agent for the downloader; empty = the browser's own. */
+    public static final String USER_AGENT = "user_agent";
     public static final String ENGINE_WEBVIEW = "engine_webview";
     public static final String ENGINE_DM = "engine_dm";
 

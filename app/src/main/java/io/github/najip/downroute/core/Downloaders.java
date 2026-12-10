@@ -65,6 +65,7 @@ public final class Downloaders {
      * then leaves the download in the browser).
      */
     public static String launch(Context context, Settings s, DownloadRequest r) {
+        if (!s.userAgent.isEmpty()) r.userAgent = s.userAgent;
         List<String> targets = new ArrayList<>();
         if (!s.downloader.isEmpty()) {
             targets.add(s.downloader);
@@ -113,18 +114,32 @@ public final class Downloaders {
             }
             out.add(i);
         } else if (isAdm(pkg)) {
-            Intent i = new Intent(Intent.ACTION_MAIN);
-            i.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
-            i.putExtra(Intent.EXTRA_TEXT, r.url);
-            if (hasName) i.putExtra("com.android.extra.filename", r.fileName);
-            Bundle h = new Bundle(headers);
-            if (notEmpty(r.referer)) h.putString("Referer", r.referer);
+            // ADM's "add to list" entry point: "link<info>file name", headers in a bundle.
+            // ADM expects every "http" inside a header value written as "h_ttp" and turns it
+            // back before sending. ADM has no public documentation; this is the convention the
+            // apps that work with it follow (Aniyomi and its forks).
+            Bundle h = new Bundle();
+            if (notEmpty(r.referer)) h.putString("Referer", admEscape(r.referer));
             if (withHeaders) {
-                if (notEmpty(r.userAgent)) h.putString("User-Agent", r.userAgent);
-                if (notEmpty(r.cookies)) h.putString("Cookie", r.cookies);
+                if (notEmpty(r.userAgent)) h.putString("User-Agent", admEscape(r.userAgent));
+                if (notEmpty(r.cookies)) h.putString("Cookie", admEscape(r.cookies));
+                for (Map.Entry<String, String> e : r.headers.entrySet()) {
+                    h.putString(e.getKey(), admEscape(e.getValue()));
+                }
             }
-            if (!h.isEmpty()) i.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
-            out.add(i);
+            Intent add = new Intent();
+            add.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
+            add.putExtra("com.dv.get.ACTION_LIST_ADD", hasName ? r.url + "<info>" + r.fileName : r.url);
+            if (!h.isEmpty()) add.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
+            out.add(add);
+
+            // Older ADM builds: the editor screen with the link as text.
+            Intent edit = new Intent(Intent.ACTION_MAIN);
+            edit.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
+            edit.putExtra(Intent.EXTRA_TEXT, r.url);
+            if (hasName) edit.putExtra("com.android.extra.filename", r.fileName);
+            if (!h.isEmpty()) edit.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
+            out.add(edit);
         }
 
         // Generic forms, also the fallback if a dedicated entry point ever goes away.
@@ -138,6 +153,10 @@ public final class Downloaders {
         send.setPackage(pkg);
         out.add(send);
         return out;
+    }
+
+    static String admEscape(String value) {
+        return value.replace("http", "h_ttp");
     }
 
     private static boolean notEmpty(String s) {

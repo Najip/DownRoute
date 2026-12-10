@@ -33,6 +33,8 @@ final class ActivityTracker {
                     ClassLoader cl = a.getClass().getClassLoader();
                     if (cl != null && TRIED.add(cl)) ChromiumEngine.install(h, cl, cfg);
                 }
+                // The one-time scan for the cookie save runs once the browser is up.
+                if (ChromiumEngine.isInstalled()) ChromiumSession.warmUp(h);
             } catch (Throwable t) {
                 h.log("activity tracking failed", t);
             }

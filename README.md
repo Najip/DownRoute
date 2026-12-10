@@ -11,6 +11,7 @@ This is an early version. The code builds, its unit tests pass, and the hook poi
 ## What it does
 
 - Catches a download inside the browser and opens your download manager with the link, the file name and the referring page.
+- Passes your login along, like IDM's browser add-on: the cookies the browser holds for the link and the browser's User-Agent, so downloads that need a login work in the download manager.
 - Decides by rules, like IDM: a list of file types, a minimum size, sites to leave alone, private tabs on or off.
 - Never loses a download: the download manager is started first, and only when it accepted the link is the browser's own copy cancelled. If anything fails, the browser just keeps downloading.
 - Optional "Send or keep?" question in the browser for each download.
@@ -45,9 +46,19 @@ Generic hand-off (link only): Free Download Manager, Download Navi, or any app y
 3. Force-stop each ticked browser once.
 4. Open DownRoute, choose the download manager, and tap **Send a test download**.
 
+## Logged-in downloads
+
+IDM's browser add-on sends the browser's cookies with every download it takes over. DownRoute does the same from inside the browser:
+
+- **Chromium browsers:** Chromium has no Java API for cookies, so DownRoute reads its cookie database from inside the browser process. It first asks the browser to write cookies it still holds in memory, so a login made seconds earlier is included. The browser's exact User-Agent is sent too, because some sites tie a login to it.
+- **WebView browsers and the system downloader:** the cookies and headers the app itself would have used.
+
+To check that your download manager accepts them, tap **Send a test download** in the app. It downloads `DownRoute-header-check.json`, a short list of the headers the download manager sent. If it contains `downroute_check=ok`, logged-in downloads will work.
+
 ## Limits
 
-- **Logged-in downloads in Chromium browsers.** Chromium does not expose its cookies to this kind of hook, so the download manager gets the link and the referring page only. Files that need your login session (private cloud files, some forums) will fail there. Add those sites to *Excluded sites*, or use *Ask each time*. WebView browsers do pass cookies.
+- **Private tabs.** Their cookies exist only in memory, so a download from a private tab goes without the login.
+- **"Desktop site" tabs.** The User-Agent sent is the phone one. If a site rejects that, set the desktop string under *User-Agent*.
 - **One-time links.** A Chromium download is taken over just after it starts, so the server has already seen one request. A link that works exactly once will fail in the download manager.
 - **Form results.** A download that is the reply to a submitted form (POST) is recognised and left in the browser.
 - **blob:, data: and other non-http links** stay in the browser.

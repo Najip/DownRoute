@@ -29,11 +29,13 @@ public final class Settings {
     public final boolean toast;
     public final boolean engineWebView;
     public final boolean engineDownloadManager;
+    /** Custom User-Agent, or "" to send the browser's own. */
+    public final String userAgent;
 
     public Settings(boolean enabled, String downloader, boolean allFiles, Set<String> extensions,
             long minSizeBytes, List<String> excludedHosts, boolean ask, boolean incognito,
             boolean sendHeaders, boolean toast, boolean engineWebView,
-            boolean engineDownloadManager) {
+            boolean engineDownloadManager, String userAgent) {
         this.enabled = enabled;
         this.downloader = downloader == null ? "" : downloader;
         this.allFiles = allFiles;
@@ -46,11 +48,12 @@ public final class Settings {
         this.toast = toast;
         this.engineWebView = engineWebView;
         this.engineDownloadManager = engineDownloadManager;
+        this.userAgent = userAgent == null ? "" : userAgent.trim();
     }
 
     public static Settings defaults() {
         return new Settings(true, "", false, parseExtensions(Keys.DEFAULT_EXTENSIONS), 0,
-                new ArrayList<>(), false, false, true, true, true, true);
+                new ArrayList<>(), false, false, true, true, true, true, "");
     }
 
     public static Settings from(SharedPreferences p) {
@@ -68,7 +71,8 @@ public final class Settings {
                     p.getBoolean(Keys.SEND_HEADERS, true),
                     p.getBoolean(Keys.TOAST, true),
                     p.getBoolean(Keys.ENGINE_WEBVIEW, true),
-                    p.getBoolean(Keys.ENGINE_DM, true));
+                    p.getBoolean(Keys.ENGINE_DM, true),
+                    p.getString(Keys.USER_AGENT, ""));
         } catch (RuntimeException e) {
             // A value of the wrong type (hand-edited file, older version): fall back, never crash
             // the browser over a setting.

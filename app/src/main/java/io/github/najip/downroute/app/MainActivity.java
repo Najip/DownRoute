@@ -43,8 +43,13 @@ import io.github.najip.downroute.core.Settings;
  */
 public class MainActivity extends AppCompatActivity {
     private static final String SOURCE_URL = "https://github.com/Najip/DownRoute";
-    /** A real, small file from this project's own repository, used by "Send a test download". */
-    private static final String TEST_URL = SOURCE_URL + "/archive/refs/heads/main.zip";
+    /**
+     * Used by "Send a test download": a public echo service that replies with the request
+     * headers it received, so the downloaded file shows whether the test cookie arrived.
+     */
+    private static final String TEST_URL = "https://httpbin.org/headers";
+    private static final String TEST_FILE = "DownRoute-header-check.json";
+    private static final String TEST_COOKIE = "downroute_check=ok";
 
     private SharedPreferences prefs;
     private LinearLayout content;
@@ -89,7 +94,8 @@ public class MainActivity extends AppCompatActivity {
         toggle(c, "Route downloads", "Also on the Quick Settings tile", Keys.ENABLED, true);
         item(c, "Download manager", downloaderSummary(s), v -> pickDownloader(s));
         item(c, "Send a test download",
-                "Opens the download manager with a small file, to check the hand-off",
+                "Downloads " + TEST_FILE + ", a small file listing what the download manager "
+                        + "sent. If it contains " + TEST_COOKIE + ", downloads that need a login will work",
                 v -> sendTest());
 
         section("What to route");
@@ -112,9 +118,17 @@ public class MainActivity extends AppCompatActivity {
         c = card();
         toggle(c, "Ask each time", "Show \"Send or keep?\" in the browser before routing",
                 Keys.ASK, false);
-        toggle(c, "Send cookies and headers",
-                "Lets logged-in downloads work in the download manager, where the browser exposes them",
+        toggle(c, "Send login and browser identity",
+                "Passes the browser's cookies and User-Agent with each link, like IDM's browser "
+                        + "add-on, so downloads that need a login work. Not for private tabs",
                 Keys.SEND_HEADERS, true);
+        if (s.sendHeaders) {
+            item(c, "User-Agent",
+                    s.userAgent.isEmpty() ? "Same as the browser" : "Custom: " + s.userAgent,
+                    v -> input("User-Agent", s.userAgent,
+                            "Leave empty to use the browser's own", false,
+                            text -> put(Keys.USER_AGENT, text.trim())));
+        }
         toggle(c, "Show a message", "Short \"Sent to…\" note in the browser", Keys.TOAST, true);
 
         section("Non-Chromium browsers");
@@ -267,14 +281,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void sendTest() {
+        Settings s = Settings.from(prefs);
         DownloadRequest r = new DownloadRequest();
         r.source = "test";
         r.url = TEST_URL;
-        r.fileName = "DownRoute-test.zip";
-        String pkg = Downloaders.launch(this, Settings.from(prefs), r);
+        r.fileName = TEST_FILE;
+        r.referer = SOURCE_URL;
+        r.cookies = TEST_COOKIE;
+        r.userAgent = "DownRoute-check";
+        String pkg = Downloaders.launch(this, s, r);
         if (pkg == null) {
             Toast.makeText(this, "No download manager could be opened. Install 1DM or ADM, or pick another app.",
                     Toast.LENGTH_LONG).show();
+        } else {
+            Toast.makeText(this, "Open " + TEST_FILE + " when it finishes and look for "
+                    + TEST_COOKIE, Toast.LENGTH_LONG).show();
         }
     }
 

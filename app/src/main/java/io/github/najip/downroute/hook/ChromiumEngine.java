@@ -151,6 +151,7 @@ public final class ChromiumEngine {
             return false;
         }
         installed = true;
+        ChromiumSession.setLoader(cl);
         h.log("Chromium engine active");
         try {
             trackFormPosts(h, cl);
@@ -219,7 +220,9 @@ public final class ChromiumEngine {
 
         final String guid = i.guid;
         final Object otr = i.otrProfileId;
-        Router.route(h, s, r, () -> cancel(h, guid, otr), () -> { });
+        // Like IDM's add-on: hand over the browser's login (cookies, User-Agent) with the link.
+        ChromiumSession.enrich(h, s, r,
+                () -> Router.route(h, s, r, () -> cancel(h, guid, otr), () -> { }));
     }
 
     /** Stops Chromium's own copy the way its notification's Cancel button does. */

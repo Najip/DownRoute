@@ -43,6 +43,32 @@ public final class Urls {
         return authority.isEmpty() ? null : authority;
     }
 
+    /** Path of a URL without query or fragment ("https://a.com/x/y?q" -> "/x/y"); "/" if none. */
+    public static String path(String url) {
+        if (url == null) return "/";
+        int start = url.indexOf("://");
+        start = start < 0 ? 0 : start + 3;
+        int slash = -1;
+        for (int i = start; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '?' || c == '#') break;
+            if (c == '/') {
+                slash = i;
+                break;
+            }
+        }
+        if (slash < 0) return "/";
+        int end = url.length();
+        for (int i = slash; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+        }
+        return url.substring(slash, end);
+    }
+
     /** Extension of the last path segment of a URL ("…/file.TAR.GZ?x=1" -> "gz"), or "". */
     public static String pathExtension(String url) {
         if (url == null) return "";
