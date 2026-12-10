@@ -43,8 +43,8 @@ Generic hand-off (link only): Free Download Manager, Download Navi, or any app y
 
    Both are the same app; install only one. If unsure, try `api102` first: when the app says "Module is not active" although it is enabled, use `legacy`.
 2. Enable DownRoute in LSPosed and tick your browsers.
-3. Force-stop each ticked browser once.
-4. Open DownRoute, choose the download manager, and tap **Send a test download**.
+3. Open DownRoute and tap **Restart scoped apps** (needs root), or force-stop each ticked browser yourself.
+4. Choose the download manager and tap **Send a test download**.
 
 ## Logged-in downloads
 

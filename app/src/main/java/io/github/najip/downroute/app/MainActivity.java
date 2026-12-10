@@ -51,6 +51,12 @@ public class MainActivity extends AppCompatActivity {
     private static final String TEST_FILE = "DownRoute-header-check.json";
     private static final String TEST_COOKIE = "downroute_check=ok";
 
+    /** Browsers offered for a restart when the framework cannot say which apps are in scope. */
+    private static final String[] KNOWN_BROWSERS = {
+            "com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly",
+            "com.android.chrome", "com.chrome.beta", "org.cromite.cromite",
+            "com.kiwibrowser.browser", "com.duckduckgo.mobile.android", "mark.via.gp"};
+
     private SharedPreferences prefs;
     private LinearLayout content;
     private LayoutInflater inflater;
@@ -93,6 +99,12 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout c = card();
         toggle(c, "Route downloads", "Also on the Quick Settings tile", Keys.ENABLED, true);
         item(c, "Download manager", downloaderSummary(s), v -> pickDownloader(s));
+        List<String> scoped = scopedApps();
+        item(c, "Restart scoped apps",
+                (scoped.isEmpty() ? "Force-stops the browsers DownRoute works in"
+                        : "Force-stops " + labels(scoped))
+                        + ", so a change in LSPosed applies when they open again. Needs root",
+                v -> restartScoped());
         item(c, "Send a test download",
                 "Downloads " + TEST_FILE + ", a small file listing what the download manager "
                         + "sent. If it contains " + TEST_COOKIE + ", downloads that need a login will work",
@@ -162,7 +174,7 @@ public class MainActivity extends AppCompatActivity {
         if (!active) {
             title.setText("Module is not active");
             summary.setText("Enable DownRoute in LSPosed and tick the browsers it should work in. "
-                    + "Then force-stop each browser once.");
+                    + "Then tap Restart scoped apps below.");
         } else {
             title.setText("Module is active");
             StringBuilder sb = new StringBuilder();
@@ -170,7 +182,7 @@ public class MainActivity extends AppCompatActivity {
             if (fw != null) sb.append(fw).append('\n');
             List<String> scope = Backend.scope();
             if (scope == null) {
-                sb.append("Tick your browsers in LSPosed, then force-stop each browser once.");
+                sb.append("Tick your browsers in LSPosed, then tap Restart scoped apps below.");
             } else {
                 List<String> names = new ArrayList<>();
                 for (String pkg : scope) {
@@ -278,6 +290,77 @@ public class MainActivity extends AppCompatActivity {
                         String.join("\n", Settings.parseHosts(box.getText().toString()))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Apps to restart: the module's scope as the framework reports it (modern build), otherwise
+     * the installed browsers it is usually enabled for (legacy build).
+     */
+    private List<String> scopedApps() {
+        List<String> out = new ArrayList<>();
+        List<String> scope = Backend.scope();
+        if (scope != null) {
+            for (String pkg : scope) {
+                // No "installed" check here: Android hides apps this app does not declare, and
+                // the framework only lists apps that exist.
+                if (pkg.equals(getPackageName()) || pkg.equals("system") || pkg.equals("android")) continue;
+                out.add(pkg);
+            }
+        } else {
+            for (String pkg : KNOWN_BROWSERS) if (installed(pkg)) out.add(pkg);
+        }
+        return out;
+    }
+
+    private void restartScoped() {
+        List<String> apps = scopedApps();
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "No browser to restart. Tick one for DownRoute in LSPosed first.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[apps.size()];
+        boolean[] checked = new boolean[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            names[i] = appLabel(apps.get(i));
+            checked[i] = true;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Restart scoped apps")
+                .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("Restart", (d, w) -> {
+                    List<String> picked = new ArrayList<>();
+                    for (int i = 0; i < apps.size(); i++) if (checked[i]) picked.add(apps.get(i));
+                    if (picked.isEmpty()) return;
+                    new Thread(() -> {
+                        RootShell.Result r = RootShell.forceStop(picked);
+                        runOnUiThread(() -> {
+                            String msg;
+                            switch (r) {
+                                case OK:
+                                    msg = "Restarted " + labels(picked) + ". DownRoute loads when you open it again.";
+                                    break;
+                                case NO_ROOT:
+                                    // KernelSU hides su from apps it has not been allowed for.
+                                    msg = "DownRoute has no root access. Allow it in your root manager "
+                                            + "(KernelSU: Superuser), or force-stop the browser in its app info.";
+                                    break;
+                                default:
+                                    msg = "Root was refused. Allow DownRoute in your root manager "
+                                            + "(KernelSU: Superuser list), then try again.";
+                            }
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                        });
+                    }, "DownRoute-restart").start();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private String labels(List<String> packages) {
+        List<String> names = new ArrayList<>();
+        for (String pkg : packages) names.add(appLabel(pkg));
+        return String.join(", ", names);
     }
 
     private void sendTest() {
