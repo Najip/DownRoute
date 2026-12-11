@@ -37,7 +37,9 @@ import io.github.najip.downroute.core.Downloaders;
  * type and a flag, and returns the base folder plus the type folder (/Compressed, /Programs,
  * ...) when 1DM's "type folders" setting is on. Every new download in that window goes through
  * it. For a DownRoute download the base folder is swapped for Download, or with "Download only"
- * Download itself is returned.
+ * Download itself is returned. 1DM's default base is reported as Download too while that
+ * window is open, so 1DM still moves the download to the right type folder when it learns the
+ * file type later (it starts as Others until the server answers).
  *
  * 1DM's code is obfuscated and its names change with each release, so the helper is found by
  * what it contains instead: it is the only method that loads both "/Compressed" and "/Programs"
@@ -49,9 +51,27 @@ final class OneDmFolder {
     private OneDmFolder() {}
 
     private static final String DOWNLOADER = "idm.internet.download.manager.Downloader";
-    private static final String SHORTY = "LLLIZ";
-    private static final String[] NEEDLES = {"/Compressed", "/Programs"};
-    private static final String CACHE_FORMAT = "1";
+    /** What to look for in 1DM's code: a method's shape and strings it must load. */
+    private static final class Spec {
+        final String shorty;
+        final String[] needles;
+
+        Spec(String shorty, String... needles) {
+            this.shorty = shorty;
+            this.needles = needles;
+        }
+    }
+
+    /** static String helper(Context, String base, int type, boolean): base + type folder. */
+    private static final Spec HELPER = new Spec("LLLIZ", "/Compressed", "/Programs");
+    /**
+     * String defaultBase() on 1DM's settings: the base folder new downloads start from
+     * (Download/1DM). When a link's file type becomes known later, 1DM's window moves the
+     * download to the matching type folder, but only while the folder still sits in this base:
+     * otherwise it assumes the user picked a folder. So it must say Download as well.
+     */
+    private static final Spec BASE = new Spec("L", "/1DM", "/Download/", "/storage/emulated/0");
+    private static final String CACHE_FORMAT = "2";
 
     /** Opened once the helper is hooked, or known to be missing. */
     private static final CountDownLatch READY = new CountDownLatch(1);
@@ -91,14 +111,19 @@ final class OneDmFolder {
         watchWindow(h);
         Thread t = new Thread(() -> {
             try {
-                Method helper = find(h, cl);
-                if (helper == null) {
+                Method[] found = find(h, cl);
+                if (found == null || found[0] == null) {
                     h.log("1DM folder helper not found, finished files are moved instead");
                     return;
                 }
-                h.hook(helper, OneDmFolder::folder);
-                h.log("1DM folder helper hooked: " + helper.getDeclaringClass().getName() + "."
-                        + helper.getName());
+                h.hook(found[0], OneDmFolder::folder);
+                if (found[1] != null) {
+                    h.hook(found[1], OneDmFolder::base);
+                } else {
+                    h.log("1DM default folder not found: the type folder will not follow a "
+                            + "file type 1DM learns later");
+                }
+                h.log("1DM folder hooks in place");
             } catch (Throwable e) {
                 h.log("1DM folder hook failed", e);
             } finally {
@@ -183,6 +208,18 @@ final class OneDmFolder {
         return out;
     }
 
+    /** Replacement for 1DM's default base folder while a DownRoute window is open. */
+    private static Object base(HookApi.Call call) throws Throwable {
+        Object out = call.proceed();
+        Target t = current;
+        if (t == null || t.window.get() == null || !(out instanceof String)) return out;
+        String b = trim((String) out);
+        if (b.toLowerCase(java.util.Locale.ROOT).endsWith("/1dm") || b.equals(t.folder)) {
+            return t.folder;
+        }
+        return out;
+    }
+
     private static String trim(String path) {
         String p = path;
         while (p.length() > 1 && p.endsWith("/")) p = p.substring(0, p.length() - 1);
@@ -192,7 +229,8 @@ final class OneDmFolder {
     // -------------------------------------------------------------------------------------------
     // Finding the helper
 
-    private static Method find(HookApi h, ClassLoader cl) throws Exception {
+    /** [helper, base]; either may be null. Null when 1DM's app is not up. */
+    private static Method[] find(HookApi h, ClassLoader cl) throws Exception {
         Application app = null;
         // The module loads before 1DM's Application exists; wait for it (a few ms in practice).
         for (int i = 0; i < 100 && (app = Proc.app()) == null; i++) SystemClock.sleep(100);
@@ -202,56 +240,74 @@ final class OneDmFolder {
         long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
         String key = CACHE_FORMAT + "|" + ai.sourceDir + "|" + pi.lastUpdateTime + "|" + code;
         File cache = new File(app.getCacheDir(), "downroute/onedm.txt");
+        Spec[] specs = {HELPER, BASE};
 
-        DexProbe.Found f = null;
+        // Cache: the key line, then one line per spec: "class|name|params" or "-" if none.
+        String[] lines = null;
         try {
-            List<String> lines = Files.readAllLines(cache.toPath(), StandardCharsets.UTF_8);
-            if (lines.size() >= 2 && lines.get(0).equals(key)) {
-                if (lines.get(1).isEmpty()) return null; // this version has no such helper
-                if (lines.size() >= 4) {
-                    f = new DexProbe.Found();
-                    f.className = lines.get(1);
-                    f.name = lines.get(2);
-                    f.params = lines.get(3).isEmpty() ? new String[0] : lines.get(3).split(",");
-                    f.isStatic = true;
-                }
+            List<String> read = Files.readAllLines(cache.toPath(), StandardCharsets.UTF_8);
+            if (read.size() == 1 + specs.length && read.get(0).equals(key)) {
+                lines = read.subList(1, read.size()).toArray(new String[0]);
             }
         } catch (IOException | RuntimeException ignored) {
             // No cache yet, or from another version: scan.
         }
 
-        if (f == null) {
+        if (lines == null) {
             long start = SystemClock.uptimeMillis();
             List<String> apks = new ArrayList<>();
             apks.add(ai.sourceDir);
             if (ai.splitSourceDirs != null) apks.addAll(Arrays.asList(ai.splitSourceDirs));
-            f = DexProbe.findMethod(apks, SHORTY, NEEDLES);
-            if (f != null && !f.isStatic) f = null;
-            h.log("1DM scanned in " + (SystemClock.uptimeMillis() - start) + " ms: folder helper "
-                    + (f != null ? "found" : "not found"));
+            lines = new String[specs.length];
+            for (int i = 0; i < specs.length; i++) {
+                DexProbe.Found f = DexProbe.findMethod(apks, specs[i].shorty, specs[i].needles);
+                lines[i] = f == null ? "-"
+                        : f.className + "|" + f.name + "|" + String.join(",", f.params);
+            }
+            h.log("1DM scanned in " + (SystemClock.uptimeMillis() - start) + " ms: helper "
+                    + (lines[0].equals("-") ? "not found" : "found") + ", default folder "
+                    + (lines[1].equals("-") ? "not found" : "found"));
             try {
                 File parent = cache.getParentFile();
                 if (parent != null) //noinspection ResultOfMethodCallIgnored
                     parent.mkdirs();
-                Files.write(cache.toPath(), f == null ? Arrays.asList(key, "")
-                        : Arrays.asList(key, f.className, f.name, String.join(",", f.params)),
-                        StandardCharsets.UTF_8);
+                List<String> out = new ArrayList<>();
+                out.add(key);
+                out.addAll(Arrays.asList(lines));
+                Files.write(cache.toPath(), out, StandardCharsets.UTF_8);
             } catch (IOException ignored) {
                 // Scanning again next time is fine.
             }
-            if (f == null) return null;
         }
 
-        Class<?>[] types = new Class<?>[f.params.length];
-        for (int i = 0; i < types.length; i++) types[i] = type(f.params[i], cl);
-        Method m = Class.forName(f.className, false, cl).getDeclaredMethod(f.name, types);
-        // The same checks as the scan, against the loaded class: static, returns a String,
-        // and (Context, String, int, boolean).
-        if (!Modifier.isStatic(m.getModifiers()) || m.getReturnType() != String.class
-                || types.length != 4 || types[0] != Context.class || types[1] != String.class) {
+        Method helper = resolve(lines[0], cl);
+        // The same checks as the scan, against the loaded class.
+        if (helper != null && (!Modifier.isStatic(helper.getModifiers())
+                || helper.getReturnType() != String.class
+                || helper.getParameterTypes().length != 4
+                || helper.getParameterTypes()[0] != Context.class
+                || helper.getParameterTypes()[1] != String.class)) {
+            helper = null;
+        }
+        Method base = resolve(lines[1], cl);
+        if (base != null && (Modifier.isStatic(base.getModifiers())
+                || base.getReturnType() != String.class || base.getParameterTypes().length != 0)) {
+            base = null;
+        }
+        return new Method[] {helper, base};
+    }
+
+    private static Method resolve(String line, ClassLoader cl) {
+        if (line == null || line.equals("-")) return null;
+        try {
+            String[] p = line.split("\\|", -1);
+            String[] params = p[2].isEmpty() ? new String[0] : p[2].split(",");
+            Class<?>[] types = new Class<?>[params.length];
+            for (int i = 0; i < types.length; i++) types[i] = type(params[i], cl);
+            return Class.forName(p[0], false, cl).getDeclaredMethod(p[1], types);
+        } catch (Throwable t) {
             return null;
         }
-        return m;
     }
 
     private static Class<?> type(String d, ClassLoader cl) throws ClassNotFoundException {

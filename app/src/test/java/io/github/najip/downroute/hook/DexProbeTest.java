@@ -62,6 +62,18 @@ public class DexProbeTest {
         assertEquals("Z", f.params[3]);
     }
 
+    /** The same APK: 1DM's default base folder (Download/1DM), an instance method. */
+    @Test
+    public void findsOneDmDefaultBase() {
+        String apk = System.getenv("DOWNROUTE_TEST_1DM_APK");
+        Assume.assumeTrue(apk != null && new File(apk).isFile());
+        DexProbe.Found f = DexProbe.findMethod(Collections.singletonList(apk), "L",
+                "/1DM", "/Download/", "/storage/emulated/0");
+        assertTrue("base not found or not unique", f != null);
+        System.out.println("1DM base: " + f.className + "." + f.name);
+        assertEquals(0, f.params.length);
+    }
+
     @Test
     public void noApkFindsNothing() {
         assertEquals(null, DexProbe.findMethod(Collections.emptyList(), "LLLIZ", "/Compressed"));
