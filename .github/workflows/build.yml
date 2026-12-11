@@ -177,13 +177,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          # The release tag carries the run number so the same commit can be built twice.
-          REL_TAG="${TAG}-b${GITHUB_RUN_NUMBER}"
+          # Named by version and commit only. Building the same commit again replaces its canary.
+          REL_TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release delete "$REL_TAG" --yes --cleanup-tag
+          fi
           gh release create "$REL_TAG" "${{ steps.apk.outputs.modern }}" "${{ steps.apk.outputs.legacy }}" \
             --prerelease --latest=false \
             --target "${GITHUB_SHA}" \
-            --title "DownRoute canary ${TAG} (build ${GITHUB_RUN_NUMBER})" \
+            --title "DownRoute ${REL_TAG}" \
             --notes-file "$RUNNER_TEMP/notes.md"
 
           # Only after the new one exists: remove the older canaries and their tags.
