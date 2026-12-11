@@ -18,6 +18,8 @@ public final class Keys {
     public static final String INCOGNITO = "incognito";
     public static final String SEND_HEADERS = "send_headers";
     public static final String TOAST = "toast";
+    /** Downloads land in /sdcard/Download instead of the downloader's own (per-type) folders. */
+    public static final String SAVE_TO_DOWNLOAD = "save_to_download";
     /** Custom User-Agent for the downloader; empty = the browser's own. */
     public static final String USER_AGENT = "user_agent";
     public static final String ENGINE_WEBVIEW = "engine_webview";

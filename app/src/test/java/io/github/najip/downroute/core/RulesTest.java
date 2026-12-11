@@ -16,7 +16,7 @@ public class RulesTest {
     private static Settings settings(boolean all, long minBytes, boolean incognito, String... hosts) {
         List<String> h = new ArrayList<>(Arrays.asList(hosts));
         return new Settings(true, "", all, Settings.parseExtensions("zip apk mp4"), minBytes, h,
-                false, incognito, true, true, true, true, "");
+                false, incognito, true, true, true, true, "", false);
     }
 
     private static DownloadRequest req(String url, String name) {
@@ -77,7 +77,7 @@ public class RulesTest {
     @Test
     public void switchedOffKeepsEverything() {
         Settings off = new Settings(false, "", true, Settings.parseExtensions("zip"), 0,
-                new ArrayList<>(), false, true, true, true, true, true, "");
+                new ArrayList<>(), false, true, true, true, true, true, "", false);
         assertEquals(Rules.Verdict.KEEP, verdict(off, req("https://a.com/x.zip", "x.zip"), true));
     }
 

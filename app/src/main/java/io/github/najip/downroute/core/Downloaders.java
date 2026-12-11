@@ -6,6 +6,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
+
+import io.github.najip.downroute.BuildConfig;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -73,22 +76,65 @@ public final class Downloaders {
             targets.addAll(KNOWN.keySet());
         }
         for (String pkg : targets) {
-            for (Intent intent : intentsFor(pkg, r, s.sendHeaders)) {
+            for (Intent intent : intentsFor(pkg, r, s)) {
                 // From an Activity the downloader's "add download" sheet opens on top of the
                 // browser and returns to it; without one a new task is the only option.
                 if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try {
                     context.startActivity(intent);
-                    return pkg;
                 } catch (RuntimeException ignored) {
                     // Not installed, entry point missing or not exported: try the next form/app.
+                    continue;
                 }
+                if (s.saveToDownload && is1dm(pkg)) requestMove(context, pkg, r);
+                return pkg;
             }
         }
         return null;
     }
 
-    static List<Intent> intentsFor(String pkg, DownloadRequest r, boolean withHeaders) {
+    /** /storage/emulated/0/Download on almost every phone. */
+    @SuppressWarnings("deprecation")
+    public static String downloadDir() {
+        return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                .getAbsolutePath();
+    }
+
+    /**
+     * 1DM takes no save folder from other apps (its hand-off only knows name, referrer,
+     * User-Agent, cookies and headers), so it saves into its own per-type folders. DownRoute's
+     * app is asked to move the finished file to Download with root. The browser cannot reach
+     * DownRoute's app any other way (Android hides apps from each other), but it can start one
+     * of its activities, as it starts the downloader: a screen-less one that only starts the
+     * watch and closes.
+     */
+    private static void requestMove(Context context, String pkg, DownloadRequest r) {
+        if (r.fileName == null || r.fileName.isEmpty()) return; // nothing to look for
+        Intent i = new Intent();
+        i.setComponent(new ComponentName(BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + ".app.MoveActivity"));
+        i.putExtra(EXTRA_MOVE_PACKAGE, pkg);
+        i.putExtra(EXTRA_MOVE_NAME, r.fileName);
+        i.putExtra(EXTRA_MOVE_SINCE, System.currentTimeMillis());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try {
+            context.startActivity(i);
+        } catch (RuntimeException ignored) {
+            // The file stays in 1DM's folder.
+        }
+    }
+
+    public static final String EXTRA_MOVE_PACKAGE = "pkg";
+    public static final String EXTRA_MOVE_NAME = "name";
+    public static final String EXTRA_MOVE_SINCE = "since";
+
+    public static boolean isOneDm(String pkg) {
+        return pkg != null && is1dm(pkg);
+    }
+
+    static List<Intent> intentsFor(String pkg, DownloadRequest r, Settings s) {
+        boolean withHeaders = s.sendHeaders;
         List<Intent> out = new ArrayList<>();
         Uri uri = Uri.parse(r.url);
         boolean hasName = r.fileName != null && !r.fileName.isEmpty();
@@ -130,6 +176,8 @@ public final class Downloaders {
             Intent add = new Intent();
             add.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
             add.putExtra("com.dv.get.ACTION_LIST_ADD", hasName ? r.url + "<info>" + r.fileName : r.url);
+            // ADM takes the folder with the link, straight into it, no per-type sorting.
+            if (s.saveToDownload) add.putExtra("com.dv.get.ACTION_LIST_PATH", downloadDir());
             if (!h.isEmpty()) add.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
             out.add(add);
 
@@ -138,6 +186,7 @@ public final class Downloaders {
             edit.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
             edit.putExtra(Intent.EXTRA_TEXT, r.url);
             if (hasName) edit.putExtra("com.android.extra.filename", r.fileName);
+            if (s.saveToDownload) edit.putExtra("com.dv.get.ACTION_LIST_PATH", downloadDir());
             if (!h.isEmpty()) edit.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
             out.add(edit);
         }

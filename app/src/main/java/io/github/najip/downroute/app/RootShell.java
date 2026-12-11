@@ -17,6 +17,24 @@ final class RootShell {
     /** Package names only; anything else never reaches the shell. */
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+");
 
+    /** Whether su runs for this app. Off the UI thread: Magisk may ask the user first. */
+    static Result check() {
+        return run("id -u\n");
+    }
+
+    /**
+     * Starts a command that keeps running after this app's process ends (setsid, in the
+     * background). Returns once su has accepted it.
+     */
+    static Result startDetached(String command) {
+        return run("setsid sh -c " + quote(command) + " </dev/null >/dev/null 2>&1 &\n");
+    }
+
+    /** Single-quotes a value for sh. */
+    static String quote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
     /**
      * Force-stops each package. Android restarts an app from scratch the next time it is opened,
      * and that is when the Xposed framework loads (or stops loading) a module into it.
@@ -27,6 +45,11 @@ final class RootShell {
             if (PACKAGE.matcher(pkg).matches()) cmd.append("am force-stop ").append(pkg).append('\n');
         }
         if (cmd.length() == 0) return Result.OK;
+        return run(cmd.toString());
+    }
+
+    private static Result run(String commands) {
+        StringBuilder cmd = new StringBuilder(commands);
         cmd.append("exit 0\n");
 
         Process p;

@@ -31,11 +31,13 @@ public final class Settings {
     public final boolean engineDownloadManager;
     /** Custom User-Agent, or "" to send the browser's own. */
     public final String userAgent;
+    /** Save to /sdcard/Download instead of the downloader's own folders. */
+    public final boolean saveToDownload;
 
     public Settings(boolean enabled, String downloader, boolean allFiles, Set<String> extensions,
             long minSizeBytes, List<String> excludedHosts, boolean ask, boolean incognito,
             boolean sendHeaders, boolean toast, boolean engineWebView,
-            boolean engineDownloadManager, String userAgent) {
+            boolean engineDownloadManager, String userAgent, boolean saveToDownload) {
         this.enabled = enabled;
         this.downloader = downloader == null ? "" : downloader;
         this.allFiles = allFiles;
@@ -49,11 +51,12 @@ public final class Settings {
         this.engineWebView = engineWebView;
         this.engineDownloadManager = engineDownloadManager;
         this.userAgent = userAgent == null ? "" : userAgent.trim();
+        this.saveToDownload = saveToDownload;
     }
 
     public static Settings defaults() {
         return new Settings(true, "", false, parseExtensions(Keys.DEFAULT_EXTENSIONS), 0,
-                new ArrayList<>(), false, false, true, true, true, true, "");
+                new ArrayList<>(), false, false, true, true, true, true, "", false);
     }
 
     public static Settings from(SharedPreferences p) {
@@ -72,7 +75,8 @@ public final class Settings {
                     p.getBoolean(Keys.TOAST, true),
                     p.getBoolean(Keys.ENGINE_WEBVIEW, true),
                     p.getBoolean(Keys.ENGINE_DM, true),
-                    p.getString(Keys.USER_AGENT, ""));
+                    p.getString(Keys.USER_AGENT, ""),
+                    p.getBoolean(Keys.SAVE_TO_DOWNLOAD, false));
         } catch (RuntimeException e) {
             // A value of the wrong type (hand-edited file, older version): fall back, never crash
             // the browser over a setting.

@@ -16,6 +16,9 @@ This is an early version. The code builds, its unit tests pass, and the hook poi
 - Never loses a download: the download manager is started first, and only when it accepted the link is the browser's own copy cancelled. If anything fails, the browser just keeps downloading.
 - Optional "Send or keep?" question in the browser for each download.
 - A Quick Settings tile to pause routing for a moment.
+- **Save to /sdcard/Download** (optional): skips the download manager's own per-type folders. ADM saves there directly; 1DM can't be told a folder, so DownRoute moves the finished file there with root, without changing any 1DM setting.
+- **Root tools**: shows whether DownRoute has root, restarts the scoped apps on request, and restarts them by itself after DownRoute is updated.
+- **In-app updates** from GitHub (Canary, Pre-release or Release), checked and installed with root.
 - Settings apply at once; the browser does not need a restart.
 
 ## Supported browsers
@@ -59,6 +62,8 @@ To check that your download manager accepts them, tap **Send a test download** i
 
 - **Private tabs.** Their cookies exist only in memory, so a download from a private tab goes without the login.
 - **"Desktop site" tabs.** The User-Agent sent is the phone one. If a site rejects that, set the desktop string under *User-Agent*.
+- **1DM and Save to Download.** The move needs root and looks in 1DM's default folder (Download/1DM). A file is moved once 1DM has closed it and it hasn't changed for half a minute; pausing a download in 1DM for longer than that can get the unfinished part moved. 1DM's own list keeps pointing at the old place.
+- **In-app updates and signing.** Android only installs an update signed with the same key as the installed app. CI builds are signed with a temporary key until the repository has its signing secrets.
 - **One-time links.** A Chromium download is taken over just after it starts, so the server has already seen one request. A link that works exactly once will fail in the download manager.
 - **Form results.** A download that is the reply to a submitted form (POST) is recognised and left in the browser.
 - **blob:, data: and other non-http links** stay in the browser.

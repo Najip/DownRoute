@@ -51,11 +51,14 @@ public class MainActivity extends AppCompatActivity {
     private static final String TEST_FILE = "DownRoute-header-check.json";
     private static final String TEST_COOKIE = "downroute_check=ok";
 
-    /** Browsers offered for a restart when the framework cannot say which apps are in scope. */
-    private static final String[] KNOWN_BROWSERS = {
-            "com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly",
-            "com.android.chrome", "com.chrome.beta", "org.cromite.cromite",
-            "com.kiwibrowser.browser", "com.duckduckgo.mobile.android", "mark.via.gp"};
+    /** Root state, checked once per app start (and again on tap). Null while unknown. */
+    private static volatile RootShell.Result root;
+    private static volatile boolean rootChecking;
+
+    /** Update check state; static so it survives the page being rebuilt. */
+    private static volatile Updater.Release found;
+    private static volatile String updateText;
+    private static volatile boolean updateBusy;
 
     private SharedPreferences prefs;
     private LinearLayout content;
@@ -70,6 +73,15 @@ public class MainActivity extends AppCompatActivity {
         toolbar.setSubtitle(BuildConfig.VERSION_NAME);
         content = findViewById(R.id.content);
         inflater = LayoutInflater.from(this);
+        if (savedInstanceState == null && getIntent().getBooleanExtra("updated", false)) {
+            String result = Updater.lastResult(this);
+            if (result != null && !result.equals("ok")) {
+                updateText = "The update failed: " + result;
+            } else {
+                updateText = "Updated to " + BuildConfig.VERSION_NAME;
+            }
+            found = null;
+        }
     }
 
     @Override
@@ -99,12 +111,12 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout c = card();
         toggle(c, "Route downloads", "Also on the Quick Settings tile", Keys.ENABLED, true);
         item(c, "Download manager", downloaderSummary(s), v -> pickDownloader(s));
-        List<String> scoped = scopedApps();
-        item(c, "Restart scoped apps",
-                (scoped.isEmpty() ? "Force-stops the browsers DownRoute works in"
-                        : "Force-stops " + labels(scoped))
-                        + ", so a change in LSPosed applies when they open again. Needs root",
-                v -> restartScoped());
+        String moved = Mover.lastLine(this);
+        toggle(c, "Save to /sdcard/Download",
+                "Instead of the download manager's own folders. ADM saves there directly. 1DM "
+                        + "saves to its type folders, and DownRoute moves the finished file (needs root)"
+                        + (s.saveToDownload && moved != null ? "\nLast: " + moved : ""),
+                Keys.SAVE_TO_DOWNLOAD, false);
         item(c, "Send a test download",
                 "Downloads " + TEST_FILE + ", a small file listing what the download manager "
                         + "sent. If it contains " + TEST_COOKIE + ", downloads that need a login will work",
@@ -149,6 +161,9 @@ public class MainActivity extends AppCompatActivity {
                 Keys.ENGINE_WEBVIEW, true);
         toggle(c, "System download manager", "Apps that pass downloads to Android's own downloader",
                 Keys.ENGINE_DM, true);
+
+        rootSection();
+        updatesSection();
 
         section("About");
         c = card();
@@ -297,19 +312,178 @@ public class MainActivity extends AppCompatActivity {
      * the installed browsers it is usually enabled for (legacy build).
      */
     private List<String> scopedApps() {
-        List<String> out = new ArrayList<>();
-        List<String> scope = Backend.scope();
-        if (scope != null) {
-            for (String pkg : scope) {
-                // No "installed" check here: Android hides apps this app does not declare, and
-                // the framework only lists apps that exist.
-                if (pkg.equals(getPackageName()) || pkg.equals("system") || pkg.equals("android")) continue;
-                out.add(pkg);
-            }
+        return Scope.apps(this);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Root
+
+    private void rootSection() {
+        section("Root");
+        LinearLayout c = card();
+        RootShell.Result r = root;
+        if (r == null && !rootChecking) checkRoot();
+        String state;
+        if (r == null) state = "Checking…";
+        else if (r == RootShell.Result.OK) state = "Allowed";
+        else state = "Not allowed. Allow DownRoute in your root manager (KernelSU: Superuser), then tap here";
+        item(c, "Root access", state, v -> checkRoot());
+        boolean ok = r == RootShell.Result.OK;
+        List<String> scoped = scopedApps();
+        item(c, "Restart scoped apps",
+                (scoped.isEmpty() ? "Force-stops the browsers DownRoute works in"
+                        : "Force-stops " + labels(scoped))
+                        + ", so a change in LSPosed applies when they open again"
+                        + (ok ? "" : ". Needs root"),
+                v -> restartScoped());
+        localToggle(c, "Restart scoped apps after an update",
+                "When DownRoute is updated, so the browsers load the new version" + (ok ? "" : ". Needs root"),
+                Local.RESTART_AFTER_UPDATE, true);
+    }
+
+    private void checkRoot() {
+        if (rootChecking) return;
+        rootChecking = true;
+        new Thread(() -> {
+            RootShell.Result r = RootShell.check();
+            root = r;
+            rootChecking = false;
+            runOnUiThread(this::render);
+        }, "DownRoute-root").start();
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Updates (after HyperLumen's updater)
+
+    private void updatesSection() {
+        section("Updates");
+        LinearLayout c = card();
+        item(c, "Channel", Updater.channelLabel(this) + channelNote(), v -> pickChannel());
+        Updater.Release f = found;
+        String text = updateText;
+        if (f != null && !updateBusy) {
+            boolean newer = f.code > Updater.installedCode(this);
+            item(c, newer ? "Install " + f.version : "Reinstall " + f.version,
+                    (text != null ? text + "\n" : "") + Updater.mb(f.size) + " MB. Installs with root, "
+                            + "then DownRoute opens again",
+                    v -> confirmInstall(f));
         } else {
-            for (String pkg : KNOWN_BROWSERS) if (installed(pkg)) out.add(pkg);
+            item(c, updateBusy ? "Working…" : "Check for updates",
+                    text != null ? text : "Looks for a newer " + Updater.channelLabel(this) + " build on GitHub",
+                    updateBusy ? null : v -> checkUpdate());
         }
-        return out;
+    }
+
+    private static String channelNote() {
+        return ". Canary is every change, Pre-release is for testing, Release is stable";
+    }
+
+    private void pickChannel() {
+        int at = java.util.Arrays.asList(Updater.CHANNELS).indexOf(Updater.channel(this));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Update channel")
+                .setSingleChoiceItems(Updater.CHANNEL_LABELS, Math.max(0, at), (d, which) -> {
+                    d.dismiss();
+                    Updater.setChannel(this, Updater.CHANNELS[which]);
+                    found = null;
+                    updateText = null;
+                    render();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void checkUpdate() {
+        updateBusy = true;
+        updateText = "Checking…";
+        found = null;
+        render();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            String msg;
+            Updater.Release b = null;
+            try {
+                b = Updater.latest(app);
+                long have = Updater.installedCode(app);
+                String where = Updater.channelLabel(app);
+                if (b == null) msg = "No " + where + " build yet.";
+                else if (b.code > have) msg = "New " + where + " build: " + b.version;
+                else if (b.code == have) msg = "Up to date: " + b.version;
+                else msg = "The installed build is newer than " + where + " " + b.version;
+            } catch (Exception e) {
+                msg = "Could not check: " + e.getMessage();
+            }
+            final String m = msg;
+            final Updater.Release fb = b;
+            runOnUiThread(() -> {
+                updateBusy = false;
+                updateText = m;
+                found = fb;
+                render();
+            });
+        }, "DownRoute-update").start();
+    }
+
+    private void confirmInstall(Updater.Release b) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Install " + b.version + "?")
+                .setMessage("Downloads " + b.name + " (" + Updater.mb(b.size) + " MB) from GitHub, "
+                        + "checks it and installs it with root. DownRoute closes and opens again"
+                        + (Local.prefs(this).getBoolean(Local.RESTART_AFTER_UPDATE, true)
+                        ? ", and the scoped apps are restarted." : "."))
+                .setPositiveButton("Install", (d, w) -> installUpdate(b))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Download with up to three tries on connection trouble, as HyperLumen's updater does. */
+    private void installUpdate(Updater.Release b) {
+        updateBusy = true;
+        updateText = "Downloading " + b.version;
+        render();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            String msg;
+            try {
+                java.io.File apk = null;
+                for (int tryNo = 1; apk == null; tryNo++) {
+                    try {
+                        apk = Updater.download(app, b, new Updater.Listener() {
+                            @Override
+                            public void line(String text) {
+                            }
+
+                            @Override
+                            public void bytes(long have, long total) {
+                                updateText = "Downloading " + b.version + " (" + Updater.mb(have)
+                                        + (total > 0 ? " / " + Updater.mb(total) : "") + " MB)";
+                                runOnUiThread(MainActivity.this::render);
+                            }
+                        });
+                    } catch (java.io.IOException e) {
+                        if (tryNo >= 3) throw new Exception("no connection after 3 tries");
+                        for (int n = 5 * tryNo; n > 0; n--) {
+                            updateText = "No connection. Trying again in " + n + " s";
+                            runOnUiThread(MainActivity.this::render);
+                            Thread.sleep(1000);
+                        }
+                    }
+                }
+                updateText = "Installing. DownRoute closes and opens again.";
+                runOnUiThread(MainActivity.this::render);
+                RootShell.Result r = Updater.install(app, apk);
+                msg = r == RootShell.Result.OK ? "Installing…"
+                        : "Root was refused. Allow DownRoute in your root manager and try again";
+            } catch (Exception e) {
+                msg = "Update failed: " + e.getMessage();
+            }
+            final String m = msg;
+            runOnUiThread(() -> {
+                updateBusy = false;
+                updateText = m;
+                render();
+            });
+        }, "DownRoute-update").start();
     }
 
     private void restartScoped() {
@@ -456,6 +630,19 @@ public class MainActivity extends AppCompatActivity {
         v.setOnClickListener(x -> {
             prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
             changed();
+        });
+    }
+
+    /** A switch for an app-only setting (not shared with the browsers). */
+    private void localToggle(LinearLayout parent, String title, String summary, String key, boolean def) {
+        SharedPreferences local = Local.prefs(this);
+        View v = row(parent, title, summary);
+        MaterialSwitch sw = v.findViewById(R.id.row_switch);
+        sw.setVisibility(View.VISIBLE);
+        sw.setChecked(local.getBoolean(key, def));
+        v.setOnClickListener(x -> {
+            local.edit().putBoolean(key, !local.getBoolean(key, def)).apply();
+            render();
         });
     }
 

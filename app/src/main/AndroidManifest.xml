@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The in-app updater reads GitHub releases. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Lets the settings screen see which downloaders and browsers are installed
          (Android hides other apps by default). Nothing here is needed by the hooks. -->
     <queries>
@@ -53,6 +56,25 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
+
+        <!-- Started by the browser after a hand-off to 1DM, to move the finished file to
+             Download with root. No screen: it starts the watch and closes. -->
+        <activity
+            android:name=".app.MoveActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Restarts the scoped apps after DownRoute itself was updated. -->
+        <receiver
+            android:name=".app.UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".app.ToggleTileService"
