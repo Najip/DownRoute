@@ -153,6 +153,7 @@ public final class ChromiumEngine {
         installed = true;
         ChromiumSession.setLoader(cl);
         h.log("Chromium engine active");
+        ChromiumPrompts.install(h, cl, cfg);
         try {
             trackFormPosts(h, cl);
         } catch (Throwable t) {
@@ -184,11 +185,52 @@ public final class ChromiumEngine {
                     return;
                 }
                 n = 0;
+                // Lets a browser prompt that shows up for this download be matched to it.
+                ChromiumPrompts.track(i.guid, i);
             }
             waited = n;
         }
 
         Settings s = cfg.get();
+        DownloadRequest r = request(i);
+        Rules.Decision d = Rules.decide(s, r, waited < MAX_WAIT_EVENTS);
+        if (d.verdict == Rules.Verdict.WAIT) {
+            synchronized (SEEN) {
+                SEEN.put(i.guid, waited + 1);
+            }
+            return;
+        }
+        markDecided(i.guid);
+        if (d.verdict == Rules.Verdict.KEEP) {
+            ChromiumPrompts.kept(h, i.guid);
+            return;
+        }
+
+        // A download that is the reply to a submitted form cannot be repeated by the downloader
+        // (it would send a plain GET and get an error page), so it must stay in the browser.
+        if (wasFormPost(i)) {
+            h.log("kept in the browser: result of a form submission");
+            ChromiumPrompts.kept(h, i.guid);
+            return;
+        }
+        startRouting(h, s, r, i.guid, i.otrProfileId);
+    }
+
+    /**
+     * Hands a download to the downloader. The browser's copy is cancelled only once the
+     * downloader has accepted it; a browser prompt held meanwhile is closed or shown to match.
+     */
+    static void startRouting(HookApi h, Settings s, DownloadRequest r, String guid, Object otr) {
+        ChromiumPrompts.routing(guid);
+        // Like IDM's add-on: hand over the browser's login (cookies, User-Agent) with the link.
+        ChromiumSession.enrich(h, s, r, () -> Router.route(h, s, r, () -> {
+            cancel(h, guid, otr);
+            ChromiumPrompts.sent(h, guid);
+        }, () -> ChromiumPrompts.kept(h, guid)));
+    }
+
+    /** What the rules need to know about a download, from what Chromium reported. */
+    static DownloadRequest request(Info i) {
         DownloadRequest r = new DownloadRequest();
         r.source = "chromium";
         r.url = i.url;
@@ -198,31 +240,18 @@ public final class ChromiumEngine {
         r.size = i.total > 0 ? i.total : -1;
         r.referer = i.referrer;
         r.incognito = i.otrProfileId != null;
+        return r;
+    }
 
-        Rules.Decision d = Rules.decide(s, r, waited < MAX_WAIT_EVENTS);
-        if (d.verdict == Rules.Verdict.WAIT) {
-            synchronized (SEEN) {
-                SEEN.put(i.guid, waited + 1);
-            }
-            return;
-        }
+    /** Later events for this download are ignored. */
+    static void markDecided(String guid) {
         synchronized (SEEN) {
-            SEEN.put(i.guid, DONE);
+            SEEN.put(guid, DONE);
         }
-        if (d.verdict == Rules.Verdict.KEEP) return;
+    }
 
-        // A download that is the reply to a submitted form cannot be repeated by the downloader
-        // (it would send a plain GET and get an error page), so it must stay in the browser.
-        if (wasFormPost(i.url) || wasFormPost(i.originalUrl)) {
-            h.log("kept in the browser: result of a form submission");
-            return;
-        }
-
-        final String guid = i.guid;
-        final Object otr = i.otrProfileId;
-        // Like IDM's add-on: hand over the browser's login (cookies, User-Agent) with the link.
-        ChromiumSession.enrich(h, s, r,
-                () -> Router.route(h, s, r, () -> cancel(h, guid, otr), () -> { }));
+    static boolean wasFormPost(Info i) {
+        return wasFormPost(i.url) || wasFormPost(i.originalUrl);
     }
 
     /** Stops Chromium's own copy the way its notification's Cancel button does. */
