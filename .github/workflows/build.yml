@@ -129,7 +129,8 @@ jobs:
           ./gradlew --no-daemon \
             -Pdownroute.versionName="${{ steps.meta.outputs.version_name }}" \
             -Pdownroute.versionCode="${{ steps.meta.outputs.version_code }}" \
-            :app:testModernDebugUnitTest :app:assembleModernRelease :app:assembleLegacyRelease
+            :app:testModernDebugUnitTest :app:testLegacyDebugUnitTest \
+            :app:assembleModernRelease :app:assembleLegacyRelease
 
       - name: Collect APKs
         id: apk
@@ -145,11 +146,23 @@ jobs:
           echo "modern=out/DownRoute-${TAG}-${API}.apk" >> "$GITHUB_OUTPUT"
           echo "legacy=out/DownRoute-${TAG}-legacy.apk" >> "$GITHUB_OUTPUT"
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+      # archive: false uploads each .apk itself, so the download is the APK, not a zip
+      # (as in HyperLumen). One file per artifact, so one step per APK.
+      - name: Upload the ${{ steps.apk.outputs.api }} APK
+        uses: actions/upload-artifact@v7
         with:
-          name: DownRoute-${{ steps.meta.outputs.tag }}
-          path: out/*.apk
+          path: ${{ steps.apk.outputs.modern }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the legacy APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.apk.outputs.legacy }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Write release notes
         if: github.event_name != 'pull_request'
@@ -165,11 +178,15 @@ jobs:
             echo "- \`${{ steps.apk.outputs.api }}\`: current LSPosed (libxposed API 101 or newer)"
             echo "- \`legacy\`: older LSPosed (classic Xposed API 93 or newer)"
             echo ""
-            echo "version: ${{ steps.meta.outputs.tag }} · versionCode: ${{ steps.meta.outputs.version_code }} · commit: ${GITHUB_SHA::7}"
             if [[ "${{ steps.sign.outputs.signed }}" != "true" ]]; then
               echo ""
               echo "Signed with a temporary key: uninstall the previous build before installing this one."
             fi
+            # What the in-app updater reads: the last three lines of every release's notes.
+            echo ""
+            echo "version: ${{ steps.meta.outputs.tag }}"
+            echo "versionCode: ${{ steps.meta.outputs.version_code }}"
+            echo "commit: ${GITHUB_SHA}"
           } > "$RUNNER_TEMP/notes.md"
 
       - name: Publish canary (rolling)
