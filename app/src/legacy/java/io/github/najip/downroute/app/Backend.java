@@ -63,4 +63,9 @@ public final class Backend {
     public static List<String> scope() {
         return null;
     }
+
+    /** The classic API cannot change the scope: tick apps in LSPosed instead. */
+    public static boolean requestScope(List<String> packages, java.util.function.Consumer<String> done) {
+        return false;
+    }
 }

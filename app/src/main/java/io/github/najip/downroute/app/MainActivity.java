@@ -122,6 +122,14 @@ public class MainActivity extends AppCompatActivity {
                         + "shows the real folder. Otherwise DownRoute moves the finished file (needs root)"
                         + (s.saveToDownload && moved != null ? "\nLast: " + moved : ""),
                 Keys.SAVE_TO_DOWNLOAD, false);
+        String untickedDm = s.saveToDownload ? oneDmUnticked(s) : null;
+        if (untickedDm != null) {
+            item(c, "Let DownRoute set 1DM's folder",
+                    "1DM is not in DownRoute's LSPosed scope, so its window shows 1DM's own folder "
+                            + "and the file is moved afterwards. Tap to add 1DM (LSPosed asks), "
+                            + "then 1DM restarts",
+                    v -> addToScope(untickedDm));
+        }
         if (s.saveToDownload) {
             String d = Downloaders.downloadDir().replaceFirst("^/storage/emulated/0", "/sdcard");
             item(c, "Folders", s.saveByType
@@ -234,6 +242,51 @@ public class MainActivity extends AppCompatActivity {
             summary.setText(sb.toString());
         }
         content.addView(v);
+    }
+
+    /**
+     * The 1DM package that is (or may be, with "Automatic") the download manager but that the
+     * framework reports is not in DownRoute's scope, so its window cannot show the Download
+     * folder. Null when that is not the case or cannot be known (legacy build).
+     */
+    private String oneDmUnticked(Settings s) {
+        if (!s.downloader.isEmpty() && !Downloaders.isOneDm(s.downloader)) return null;
+        List<String> scope = Backend.scope();
+        if (scope == null) return null;
+        for (String pkg : scope) if (Downloaders.isOneDm(pkg)) return null;
+        if (!s.downloader.isEmpty()) return s.downloader;
+        for (String pkg : new String[] {Downloaders.ONE_DM_PLUS, Downloaders.ONE_DM,
+                Downloaders.ONE_DM_LITE}) {
+            try {
+                getPackageManager().getPackageInfo(pkg, 0);
+                return pkg;
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** Asks LSPosed to add an app to the scope, then restarts it so DownRoute loads there. */
+    private void addToScope(String pkg) {
+        boolean asked = Backend.requestScope(java.util.Collections.singletonList(pkg), error -> {
+            if (error != null) {
+                runOnUiThread(() -> Toast.makeText(this, "LSPosed did not add "
+                        + appLabel(pkg) + ": " + error, Toast.LENGTH_LONG).show());
+                return;
+            }
+            RootShell.Result r = RootShell.forceStop(java.util.Collections.singletonList(pkg));
+            runOnUiThread(() -> {
+                Toast.makeText(this, r == RootShell.Result.OK
+                        ? appLabel(pkg) + " added and restarted"
+                        : appLabel(pkg) + " added. Force-stop it once in its app info",
+                        Toast.LENGTH_LONG).show();
+                changed();
+            });
+        });
+        if (!asked) {
+            Toast.makeText(this, "Open LSPosed, Modules, DownRoute and tick " + appLabel(pkg),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---------------------------------------------------------------------------------------

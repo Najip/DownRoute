@@ -102,4 +102,30 @@ public final class Backend {
             return null;
         }
     }
+
+    /**
+     * Asks the framework to add apps to the scope. LSPosed shows its own prompt; the answer
+     * arrives on a framework thread: null when approved, else the reason it failed.
+     * Returns false when the framework is not connected.
+     */
+    public static boolean requestScope(List<String> packages, java.util.function.Consumer<String> done) {
+        XposedService s = service;
+        if (s == null) return false;
+        try {
+            s.requestScope(packages, new XposedService.OnScopeEventListener() {
+                @Override
+                public void onScopeRequestApproved(List<String> approved) {
+                    done.accept(null);
+                }
+
+                @Override
+                public void onScopeRequestFailed(String message) {
+                    done.accept(message == null ? "refused" : message);
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

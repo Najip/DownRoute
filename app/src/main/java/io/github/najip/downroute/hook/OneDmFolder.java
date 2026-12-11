@@ -22,6 +22,8 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import io.github.najip.downroute.core.Downloaders;
 
@@ -51,6 +53,15 @@ final class OneDmFolder {
     private static final String[] NEEDLES = {"/Compressed", "/Programs"};
     private static final String CACHE_FORMAT = "1";
 
+    /** Opened once the helper is hooked, or known to be missing. */
+    private static final CountDownLatch READY = new CountDownLatch(1);
+    /**
+     * How long 1DM's window may wait for the hook when a DownRoute download starts 1DM cold.
+     * With the cache (every start after the first with this 1DM version) it takes milliseconds;
+     * the first scan can take longer, and then the root move covers that one download.
+     */
+    private static final long WAIT_MS = 3000;
+
     /** The DownRoute download whose window is open, or null. */
     private static volatile Target current;
 
@@ -66,7 +77,15 @@ final class OneDmFolder {
         }
     }
 
+    private static volatile HookApi api;
+
+    private static void log(String message) {
+        HookApi h = api;
+        if (h != null) h.log(message);
+    }
+
     static void install(HookApi h, ClassLoader cl, String pkg) throws Throwable {
+        api = h;
         // 1DM runs several processes (download service, tile, ...); the window is in the main one.
         if (!pkg.equals(processName())) return;
         watchWindow(h);
@@ -82,6 +101,8 @@ final class OneDmFolder {
                         + helper.getName());
             } catch (Throwable e) {
                 h.log("1DM folder hook failed", e);
+            } finally {
+                READY.countDown();
             }
         }, "DownRoute-1DM");
         t.setPriority(Thread.MIN_PRIORITY);
@@ -124,6 +145,14 @@ final class OneDmFolder {
             current = folder == null || folder.isEmpty() ? null
                     : new Target(trim(folder),
                             i.getBooleanExtra(Downloaders.EXTRA_BY_TYPE, true), a);
+            // A DownRoute download that started 1DM cold: 1DM fills in the folder as soon as
+            // its window is created, so give the hook a moment to be in place first.
+            if (current != null && READY.getCount() > 0) {
+                long start = SystemClock.uptimeMillis();
+                boolean ready = READY.await(WAIT_MS, TimeUnit.MILLISECONDS);
+                log("1DM window waited " + (SystemClock.uptimeMillis() - start) + " ms for the "
+                        + "folder hook" + (ready ? "" : ", not ready: the file will be moved instead"));
+            }
         } catch (Throwable ignored) {
             current = null;
         }
@@ -142,10 +171,16 @@ final class OneDmFolder {
         boolean isDefault = base.toLowerCase(java.util.Locale.ROOT).endsWith("/1dm")
                 || base.equals(t.folder);
         if (!isDefault) return call.proceed();
-        if (!t.byType) return t.folder;
-        Object[] changed = args.clone();
-        changed[1] = t.folder;
-        return call.proceed(changed);
+        Object out;
+        if (!t.byType) {
+            out = t.folder;
+        } else {
+            Object[] changed = args.clone();
+            changed[1] = t.folder;
+            out = call.proceed(changed);
+        }
+        log("1DM folder: " + out);
+        return out;
     }
 
     private static String trim(String path) {
