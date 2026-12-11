@@ -49,7 +49,9 @@ final class DownloadManagerEngine {
                 if (s.engineDownloadManager && !ChromiumEngine.isInstalled()
                         && a.length == 1 && a[0] != null) {
                     DownloadRequest r = read(a[0]);
-                    if (r != null && Rules.decide(s, r, false).verdict == Rules.Verdict.FORWARD
+                    Rules.Decision d = r == null ? null : Rules.decide(s, r, false);
+                    if (d != null) h.log(Router.decision(r, d));
+                    if (d != null && d.verdict == Rules.Verdict.FORWARD
                             && Router.sendNow(h, s, r)) {
                         return FAKE_ID.incrementAndGet();
                     }

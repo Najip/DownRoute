@@ -33,11 +33,14 @@ public final class Settings {
     public final String userAgent;
     /** Save to /sdcard/Download instead of the downloader's own folders. */
     public final boolean saveToDownload;
+    /** Note every decision in the log (errors are always noted). */
+    public final boolean logging;
 
     public Settings(boolean enabled, String downloader, boolean allFiles, Set<String> extensions,
             long minSizeBytes, List<String> excludedHosts, boolean ask, boolean incognito,
             boolean sendHeaders, boolean toast, boolean engineWebView,
-            boolean engineDownloadManager, String userAgent, boolean saveToDownload) {
+            boolean engineDownloadManager, String userAgent, boolean saveToDownload,
+            boolean logging) {
         this.enabled = enabled;
         this.downloader = downloader == null ? "" : downloader;
         this.allFiles = allFiles;
@@ -52,11 +55,12 @@ public final class Settings {
         this.engineDownloadManager = engineDownloadManager;
         this.userAgent = userAgent == null ? "" : userAgent.trim();
         this.saveToDownload = saveToDownload;
+        this.logging = logging;
     }
 
     public static Settings defaults() {
         return new Settings(true, "", false, parseExtensions(Keys.DEFAULT_EXTENSIONS), 0,
-                new ArrayList<>(), false, false, true, true, true, true, "", false);
+                new ArrayList<>(), false, false, true, true, true, true, "", false, true);
     }
 
     public static Settings from(SharedPreferences p) {
@@ -76,7 +80,8 @@ public final class Settings {
                     p.getBoolean(Keys.ENGINE_WEBVIEW, true),
                     p.getBoolean(Keys.ENGINE_DM, true),
                     p.getString(Keys.USER_AGENT, ""),
-                    p.getBoolean(Keys.SAVE_TO_DOWNLOAD, false));
+                    p.getBoolean(Keys.SAVE_TO_DOWNLOAD, false),
+                    p.getBoolean(Keys.LOGGING, true));
         } catch (RuntimeException e) {
             // A value of the wrong type (hand-edited file, older version): fall back, never crash
             // the browser over a setting.

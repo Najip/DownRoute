@@ -55,6 +55,10 @@ public class MainActivity extends AppCompatActivity {
     private static volatile RootShell.Result root;
     private static volatile boolean rootChecking;
 
+    /** Logs section state; static so it survives the page being rebuilt. */
+    private static volatile LogReport.Result logs;
+    private static volatile boolean logsLoading, logsOpen;
+
     /** Update check state; static so it survives the page being rebuilt. */
     private static volatile Updater.Release found;
     private static volatile String updateText;
@@ -164,6 +168,7 @@ public class MainActivity extends AppCompatActivity {
 
         rootSection();
         updatesSection();
+        logsSection();
 
         section("About");
         c = card();
@@ -372,6 +377,97 @@ public class MainActivity extends AppCompatActivity {
                     text != null ? text : "Looks for a newer " + Updater.channelLabel(this) + " build on GitHub",
                     updateBusy ? null : v -> checkUpdate());
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Logs (after HyperLumen's diagnostics)
+
+    private void logsSection() {
+        section("Logs");
+        LinearLayout c = card();
+        toggle(c, "Logging", "The browsers note each download DownRoute sees and what it did, with "
+                + "the reason. Off: only errors are kept", Keys.LOGGING, true);
+        LogReport.Result r = logs;
+        String summary;
+        if (logsLoading) summary = "Reading…";
+        else if (r == null) summary = "Tap to read what happened";
+        else summary = r.lines + " lines, " + (r.errors == 0 ? "no errors" : r.errors == 1 ? "1 error" : r.errors + " errors")
+                + (r.rooted || r.apps.isEmpty() ? "" : ". The browsers' logs need root")
+                + (logsOpen ? ". Tap to hide" : ". Tap to show");
+        item(c, "Log", summary, v -> {
+            if (logs == null || !logsOpen) {
+                logsOpen = true;
+                loadLogs();
+            } else {
+                logsOpen = false;
+                render();
+            }
+        });
+        if (logsOpen && r != null) {
+            TextView t = new TextView(this);
+            String[] lines = r.text.split("\n");
+            int from = Math.max(0, lines.length - 150);
+            StringBuilder shown = new StringBuilder();
+            if (from > 0) shown.append("… ").append(from).append(" older lines in Copy / Save\n");
+            for (int i = from; i < lines.length; i++) shown.append(lines[i]).append('\n');
+            t.setText(shown.toString().trim());
+            t.setTypeface(android.graphics.Typeface.MONOSPACE);
+            t.setTextSize(11);
+            t.setTextIsSelectable(true);
+            int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+            t.setPadding(pad, pad / 2, pad, pad / 2);
+            c.addView(t);
+            item(c, "Refresh", null, v -> loadLogs());
+            item(c, "Copy", "App names are replaced by <APP1>, <APP2>…", v -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("DownRoute log", LogReport.forSharing(r)));
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+            });
+            item(c, "Save to Download", "A .txt file to send instead of pasting. App names are replaced",
+                    v -> saveLogs(r));
+            item(c, "Clear", "Empties the logs", v -> new MaterialAlertDialogBuilder(this)
+                    .setTitle("Clear the logs?")
+                    .setPositiveButton("Clear", (d, w) -> {
+                        final android.content.Context app = getApplicationContext();
+                        new Thread(() -> {
+                            LogReport.clear(app);
+                            runOnUiThread(this::loadLogs);
+                        }, "DownRoute-log").start();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show());
+        }
+    }
+
+    private void loadLogs() {
+        if (logsLoading) return;
+        logsLoading = true;
+        render();
+        final android.content.Context app = getApplicationContext();
+        final SharedPreferences p = prefs;
+        new Thread(() -> {
+            LogReport.Result r = LogReport.collect(app, p);
+            runOnUiThread(() -> {
+                logs = r;
+                logsLoading = false;
+                render();
+            });
+        }, "DownRoute-log").start();
+    }
+
+    private void saveLogs(LogReport.Result r) {
+        final android.content.Context app = getApplicationContext();
+        final String text = LogReport.forSharing(r);
+        new Thread(() -> {
+            String msg;
+            try {
+                msg = "Saved to Download/" + LogReport.save(app, text);
+            } catch (Exception e) {
+                msg = "Couldn't save: " + e.getMessage();
+            }
+            final String m = msg;
+            runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+        }, "DownRoute-log").start();
     }
 
     private static String channelNote() {

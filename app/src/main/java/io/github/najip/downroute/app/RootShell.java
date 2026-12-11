@@ -22,6 +22,40 @@ final class RootShell {
         return run("id -u\n");
     }
 
+    /** Runs commands as root and returns what they printed, or null without root. */
+    static String output(String commands) {
+        Process p;
+        try {
+            p = new ProcessBuilder("su").redirectErrorStream(true).start();
+        } catch (IOException e) {
+            return null;
+        }
+        try {
+            try (OutputStream in = p.getOutputStream()) {
+                in.write((commands + "\nexit 0\n").getBytes(StandardCharsets.UTF_8));
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            try (InputStream s = p.getInputStream()) {
+                while ((n = s.read(buf)) > 0) {
+                    if (out.size() < 4 * 1024 * 1024) out.write(buf, 0, n);
+                }
+            }
+            if (!p.waitFor(30, TimeUnit.SECONDS)) {
+                p.destroy();
+                return null;
+            }
+            return p.exitValue() == 0 ? out.toString("UTF-8") : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            p.destroy();
+            return null;
+        }
+    }
+
     /**
      * Starts a command that keeps running after this app's process ends (setsid, in the
      * background). Returns once su has accepted it.

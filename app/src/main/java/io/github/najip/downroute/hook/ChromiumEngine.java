@@ -194,6 +194,8 @@ public final class ChromiumEngine {
         Settings s = cfg.get();
         DownloadRequest r = request(i);
         Rules.Decision d = Rules.decide(s, r, waited < MAX_WAIT_EVENTS);
+        // Waiting is logged once per download, not on every progress update.
+        if (d.verdict != Rules.Verdict.WAIT || waited == 0) h.log(Router.decision(r, d));
         if (d.verdict == Rules.Verdict.WAIT) {
             synchronized (SEEN) {
                 SEEN.put(i.guid, waited + 1);

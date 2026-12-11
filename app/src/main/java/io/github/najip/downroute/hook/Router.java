@@ -64,6 +64,25 @@ public final class Router {
         return true;
     }
 
+    /** One log line per decision: site, name, size, outcome and why. Only the host of the link. */
+    static String decision(DownloadRequest r, io.github.najip.downroute.core.Rules.Decision d) {
+        String name = r.fileName == null || r.fileName.isEmpty() ? "(name not known yet)" : r.fileName;
+        String size = r.size > 0 ? size(r.size) : "size unknown";
+        String what;
+        switch (d.verdict) {
+            case FORWARD:
+                what = "to the download manager";
+                break;
+            case KEEP:
+                what = "stays in the browser";
+                break;
+            default:
+                what = "waiting";
+        }
+        return "[" + r.source + "] " + Urls.host(r.url) + " " + name + ", " + size + ": " + what
+                + " (" + d.reason + ")";
+    }
+
     private static String describe(DownloadRequest r) {
         StringBuilder sb = new StringBuilder();
         if (r.fileName != null && !r.fileName.isEmpty()) sb.append(r.fileName).append('\n');

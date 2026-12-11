@@ -20,6 +20,8 @@ public final class Keys {
     public static final String TOAST = "toast";
     /** Downloads land in /sdcard/Download instead of the downloader's own (per-type) folders. */
     public static final String SAVE_TO_DOWNLOAD = "save_to_download";
+    /** Logging switch: on, the browsers note what happens to each download; off, only errors. */
+    public static final String LOGGING = "logging";
     /** Custom User-Agent for the downloader; empty = the browser's own. */
     public static final String USER_AGENT = "user_agent";
     public static final String ENGINE_WEBVIEW = "engine_webview";

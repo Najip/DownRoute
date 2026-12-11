@@ -77,7 +77,9 @@ final class WebViewEngine {
                     r.cookies = CookieManager.getInstance().getCookie(url);
                 } catch (Throwable ignored) {
                 }
-                if (Rules.decide(s, r, false).verdict != Rules.Verdict.FORWARD) {
+                Rules.Decision d = Rules.decide(s, r, false);
+                h.log(Router.decision(r, d));
+                if (d.verdict != Rules.Verdict.FORWARD) {
                     keep.run();
                     return;
                 }

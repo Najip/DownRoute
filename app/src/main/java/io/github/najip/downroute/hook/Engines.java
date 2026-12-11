@@ -10,9 +10,36 @@ public final class Engines {
 
     private static final AtomicBoolean ONCE = new AtomicBoolean();
 
-    public static void install(HookApi h, ClassLoader cl, String packageName, Config cfg) {
+    /**
+     * Every message also goes to DownRoute's own log (EventLog). With the Logging switch off,
+     * only errors are kept, both there and in the framework's log.
+     */
+    private static HookApi logged(HookApi raw, Config cfg) {
+        return new HookApi() {
+            @Override
+            public void hook(java.lang.reflect.Executable target, Body body) throws Throwable {
+                raw.hook(target, body);
+            }
+
+            @Override
+            public void log(String message) {
+                if (!cfg.get().logging) return;
+                raw.log(message);
+                EventLog.add(message);
+            }
+
+            @Override
+            public void log(String message, Throwable error) {
+                raw.log(message, error);
+                EventLog.add("ERROR " + message + ": " + error);
+            }
+        };
+    }
+
+    public static void install(HookApi raw, ClassLoader cl, String packageName, Config cfg) {
         if (BuildConfig.APPLICATION_ID.equals(packageName)) return;
         if (!ONCE.compareAndSet(false, true)) return;
+        HookApi h = logged(raw, cfg);
         h.log("DownRoute " + BuildConfig.VERSION_NAME + " loaded in " + packageName);
 
         try {
