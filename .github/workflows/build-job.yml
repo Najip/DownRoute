@@ -1,7 +1,6 @@
 name: Build job
 
-# The build itself, shared by both runners: build.yml calls it on a GitHub runner first and,
-# only if that one could not run it, on the self-hosted PC.
+# The build itself. build.yml runs it on the self-hosted PC (pull requests on a GitHub runner).
 
 on:
   workflow_call:
