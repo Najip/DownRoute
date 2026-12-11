@@ -28,6 +28,11 @@ import io.github.najip.downroute.core.Settings;
  * there. A download that will be routed never shows the prompt; one that stays in the browser
  * gets it unchanged.
  *
+ * The same goes for the Downloads page: for a download started by another app (a link opened
+ * in the browser from the GitHub app, say) Chromium opens its Downloads page and closes the
+ * empty tab. That page then covers the download manager's window. It is held back the same way:
+ * dropped when the download was routed, opened as usual when it stays in the browser.
+ *
  * How a prompt is closed without showing it: both prompts start with "if the window has no
  * activity, cancel", the path Chromium takes when there is no screen to show them on. They are
  * given a stand-in for the window (same data, no activity), so Chromium itself cancels its copy
@@ -48,12 +53,19 @@ final class ChromiumPrompts {
         final Object self;
         final Object[] args;
         final int windowIndex;
+        /** The Downloads page rather than a prompt: dropped (not closed) once routed. */
+        final boolean page;
 
         Held(Method method, Object self, Object[] args, int windowIndex) {
+            this(method, self, args, windowIndex, false);
+        }
+
+        Held(Method method, Object self, Object[] args, int windowIndex, boolean page) {
             this.method = method;
             this.self = self;
             this.args = args;
             this.windowIndex = windowIndex;
+            this.page = page;
         }
     }
 
@@ -62,7 +74,7 @@ final class ChromiumPrompts {
         final ChromiumEngine.Info info;
         final long seenAt = System.currentTimeMillis();
         int status = WAITING;
-        Held held;
+        final List<Held> held = new ArrayList<>();
 
         Pending(String guid, ChromiumEngine.Info info) {
             this.guid = guid;
@@ -97,14 +109,15 @@ final class ChromiumPrompts {
 
     /** The downloader took it: a held prompt is closed the way Cancel would close it. */
     static void sent(HookApi h, String guid) {
-        Held held = finish(guid, SENT);
-        if (held != null) invoke(h, held, true);
+        for (Held held : finish(guid, SENT)) {
+            if (held.page) h.log("browser's Downloads page skipped: the download is in the download manager");
+            else invoke(h, held, true);
+        }
     }
 
     /** It stays in the browser: a held prompt is shown as the browser meant to. */
     static void kept(HookApi h, String guid) {
-        Held held = finish(guid, KEPT);
-        if (held != null) invoke(h, held, false);
+        for (Held held : finish(guid, KEPT)) invoke(h, held, false);
     }
 
     /** Hooks the prompts that can appear before a download's file name is final. */
@@ -125,6 +138,42 @@ final class ChromiumPrompts {
             }
         }
         if (hooked > 0) h.log("download prompts handled: " + hooked);
+        try {
+            Class<?> c = cl.loadClass(DL + "DownloadManagerService");
+            for (Method m : c.getDeclaredMethods()) {
+                Class<?>[] t = m.getParameterTypes();
+                if (!m.getName().equals("openDownloadsPage") || t.length == 0
+                        || t[t.length - 1] != int.class) continue;
+                h.hook(m, call -> onDownloadsPage(h, m, call));
+                h.log("Downloads page after downloads from other apps handled");
+            }
+        } catch (Throwable t) {
+            // Not in this browser version: the page opens, the download still routes.
+        }
+    }
+
+    /** Chromium's DownloadOpenSource.kExternalApp: a download started by another app. */
+    static final int SOURCE_EXTERNAL_APP = 15;
+
+    private static Object onDownloadsPage(HookApi h, Method m, HookApi.Call call) throws Throwable {
+        if (Boolean.TRUE.equals(BYPASS.get())) return call.proceed();
+        Object[] args = call.args();
+        Object source = args[args.length - 1];
+        if (!(source instanceof Integer) || (Integer) source != SOURCE_EXTERNAL_APP) return call.proceed();
+        Pending p = latest();
+        if (p == null) return call.proceed();
+        synchronized (p) {
+            switch (p.status) {
+                case KEPT:
+                    return call.proceed();
+                case SENT:
+                    h.log("browser's Downloads page skipped: the download is in the download manager");
+                    return null;
+                default:
+                    p.held.add(new Held(m, call.self(), args.clone(), -1, true));
+                    return null;
+            }
+        }
     }
 
     // -------------------------------------------------------------------------------------------
@@ -145,7 +194,7 @@ final class ChromiumPrompts {
                     // Already in the downloader; this prompt is for a copy being cancelled.
                     return proceedClosed(h, call, args, windowIndex, m);
                 case ROUTING:
-                    p.held = new Held(m, call.self(), args.clone(), windowIndex);
+                    p.held.add(new Held(m, call.self(), args.clone(), windowIndex));
                     return null;
                 default:
                     break;
@@ -160,6 +209,7 @@ final class ChromiumPrompts {
         if (size > 0) r.size = size;
         Settings s = cfg.get();
         Rules.Decision d = Rules.decide(s, r, false);
+        h.log("at the browser's prompt: " + Router.decision(r, d));
         ChromiumEngine.markDecided(p.guid);
         if (d.verdict != Rules.Verdict.FORWARD || ChromiumEngine.wasFormPost(p.info)) {
             synchronized (p) {
@@ -168,7 +218,7 @@ final class ChromiumPrompts {
             return call.proceed();
         }
         synchronized (p) {
-            p.held = new Held(m, call.self(), args.clone(), windowIndex);
+            p.held.add(new Held(m, call.self(), args.clone(), windowIndex));
         }
         ChromiumEngine.startRouting(h, s, r, p.guid, p.info.otrProfileId);
         return null;
@@ -189,13 +239,13 @@ final class ChromiumPrompts {
     // -------------------------------------------------------------------------------------------
     // Helpers
 
-    private static Held finish(String guid, int status) {
+    private static List<Held> finish(String guid, int status) {
         Pending p = get(guid);
-        if (p == null) return null;
+        if (p == null) return new ArrayList<>();
         synchronized (p) {
             p.status = status;
-            Held held = p.held;
-            p.held = null;
+            List<Held> held = new ArrayList<>(p.held);
+            p.held.clear();
             return held;
         }
     }
