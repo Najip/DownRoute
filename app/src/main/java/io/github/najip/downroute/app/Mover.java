@@ -18,7 +18,10 @@ import io.github.najip.downroute.core.Downloaders;
  * Moves a finished 1DM download from 1DM's per-type folders (Download/1DM/Compressed,
  * Programs, ...) into Download, without changing any 1DM setting.
  *
- * 1DM cannot be told a folder by another app, so the file is moved after the fact: a small
+ * Only a fallback: with 1DM in DownRoute's scope, the hook inside 1DM (OneDmFolder) makes 1DM
+ * save in Download itself, and the watch ends as soon as it sees the file there.
+ *
+ * Without the hook 1DM cannot be told a folder by another app, so the file is moved after the fact: a small
  * root script watches for it and moves it once 1DM is done with it. "Done" means the file is no
  * longer open in 1DM and has not changed for half a minute, checked twice. The script detaches
  * from this app, so the watch keeps going when the app closes, and gives up after a day.
@@ -30,14 +33,15 @@ final class Mover {
 
     private static final String SCRIPT =
             "# DownRoute: moves one finished 1DM download from 1DM's folders into Download.\n"
-            + "# Arguments: file name, 1DM package, hand-off time (epoch s), log file, Download folder.\n"
-            + "NAME=$1; PKG=$2; SINCE=$3; LOG=$4; DEST=$5\n"
+            + "# Arguments: file name, 1DM package, hand-off time (epoch s), log file, Download folder,\n"
+            + "# 1 to keep 1DM's type folder (Download/1DM/Compressed -> Download/Compressed).\n"
+            + "NAME=$1; PKG=$2; SINCE=$3; LOG=$4; DEST=$5; BYTYPE=$6\n"
             + "# Leave the app's process group: Android ends the whole group with the app.\n"
             + "echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /acct/cgroup.procs 2>/dev/null\n"
             + "SRC=$DEST/1DM\n"
             + "log() { echo \"$(date '+%m-%d %H:%M') $*\" >> \"$LOG\"; }\n"
             + "END=$(( $(date +%s) + 86400 ))\n"
-            + "found=; quiet=0\n"
+            + "found=; fsub=; quiet=0\n"
             + "while [ \"$(date +%s)\" -lt \"$END\" ]; do\n"
             + "  sleep 10\n"
             + "  if [ -z \"$found\" ]; then\n"
@@ -46,7 +50,20 @@ final class Mover {
             + "      [ -f \"$f\" ] || continue\n"
             + "      m=$(stat -c %Y \"$f\" 2>/dev/null) || continue\n"
             + "      # Only a file written after the hand-off: an older one of the same name is not it.\n"
-            + "      if [ \"$m\" -ge $((SINCE - 60)) ]; then found=$f; break; fi\n"
+            + "      if [ \"$m\" -ge $((SINCE - 60)) ]; then\n"
+            + "        found=$f; fsub=${d#\"$SRC\"}; fsub=${fsub#/}; break\n"
+            + "      fi\n"
+            + "    done\n"
+            + "    [ -n \"$found\" ] && continue\n"
+            + "    # DownRoute's hook in 1DM (1DM in scope) makes 1DM save in Download itself.\n"
+            + "    for d in \"$DEST\" \"$DEST\"/*; do\n"
+            + "      [ \"$d\" = \"$SRC\" ] && continue\n"
+            + "      f=\"$d/$NAME\"\n"
+            + "      [ -f \"$f\" ] || continue\n"
+            + "      m=$(stat -c %Y \"$f\" 2>/dev/null) || continue\n"
+            + "      if [ \"$m\" -ge $((SINCE - 60)) ]; then\n"
+            + "        log \"$NAME: saved by 1DM in ${d#\"${DEST%/*}/\"}, nothing to move\"; exit 0\n"
+            + "      fi\n"
             + "    done\n"
             + "    continue\n"
             + "  fi\n"
@@ -60,12 +77,14 @@ final class Mover {
             + "  [ \"$quiet\" -ge 2 ] || continue\n"
             + "  base=${NAME%.*}; ext=${NAME##*.}\n"
             + "  if [ \"$base\" = \"$NAME\" ] || [ -z \"$base\" ]; then base=$NAME; ext=; fi\n"
-            + "  target=\"$DEST/$NAME\"; n=1\n"
+            + "  TDIR=$DEST\n"
+            + "  if [ \"$BYTYPE\" = 1 ] && [ -n \"$fsub\" ]; then TDIR=\"$DEST/$fsub\"; mkdir -p \"$TDIR\"; fi\n"
+            + "  target=\"$TDIR/$NAME\"; n=1\n"
             + "  while [ -e \"$target\" ]; do\n"
-            + "    if [ -n \"$ext\" ]; then target=\"$DEST/$base ($n).$ext\"; else target=\"$DEST/$base ($n)\"; fi\n"
+            + "    if [ -n \"$ext\" ]; then target=\"$TDIR/$base ($n).$ext\"; else target=\"$TDIR/$base ($n)\"; fi\n"
             + "    n=$((n + 1))\n"
             + "  done\n"
-            + "  if mv \"$found\" \"$target\"; then log \"$NAME: moved to Download\"; else log \"$NAME: could not be moved\"; fi\n"
+            + "  if mv \"$found\" \"$target\"; then log \"$NAME: moved to ${TDIR#\"${DEST%/*}/\"}\"; else log \"$NAME: could not be moved\"; fi\n"
             + "  exit 0\n"
             + "done\n"
             + "log \"$NAME: not finished within a day, left in 1DM's folder\"\n";
@@ -82,7 +101,7 @@ final class Mover {
     }
 
     /** Starts the watch for one file. Off the UI thread. */
-    static RootShell.Result watch(Context c, String pkg, String name, long sinceMillis) {
+    static RootShell.Result watch(Context c, String pkg, String name, long sinceMillis, boolean byType) {
         if (!Downloaders.isOneDm(pkg) || !validName(name)) return RootShell.Result.OK;
         File script = new File(c.getFilesDir(), "move.sh");
         File log = new File(c.getFilesDir(), LOG);
@@ -100,7 +119,8 @@ final class Mover {
                 + " " + RootShell.quote(pkg)
                 + " " + (sinceMillis / 1000)
                 + " " + RootShell.quote(log.getAbsolutePath())
-                + " " + RootShell.quote(Downloaders.downloadDir());
+                + " " + RootShell.quote(Downloaders.downloadDir())
+                + " " + (byType ? "1" : "0");
         RootShell.Result r = RootShell.startDetached(cmd);
         if (r != RootShell.Result.OK) {
             append(log, name + ": no root, left in " + Downloaders.label(pkg) + "'s folder");

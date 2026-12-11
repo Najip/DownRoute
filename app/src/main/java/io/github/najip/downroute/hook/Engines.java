@@ -3,6 +3,7 @@ package io.github.najip.downroute.hook;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.najip.downroute.BuildConfig;
+import io.github.najip.downroute.core.Downloaders;
 
 /** Entry point shared by both Xposed APIs: installs every engine that fits the hooked app. */
 public final class Engines {
@@ -41,6 +42,17 @@ public final class Engines {
         if (!ONCE.compareAndSet(false, true)) return;
         HookApi h = logged(raw, cfg);
         h.log("DownRoute " + BuildConfig.VERSION_NAME + " loaded in " + packageName);
+
+        // Inside 1DM only its folder is adjusted. Its built-in browser is not routed: sending
+        // a download from 1DM to 1DM would gain nothing.
+        if (Downloaders.isOneDm(packageName)) {
+            try {
+                OneDmFolder.install(h, cl, packageName);
+            } catch (Throwable t) {
+                h.log("1DM folder hook failed to start", t);
+            }
+            return;
+        }
 
         try {
             ChromiumEngine.install(h, cl, cfg);

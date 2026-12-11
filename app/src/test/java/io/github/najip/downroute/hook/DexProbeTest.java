@@ -40,4 +40,30 @@ public class DexProbeTest {
         r = DexProbe.scanApks(Collections.emptyList(), "1.101.63");
         assertEquals(0, r.major);
     }
+
+    /**
+     * Finds 1DM's folder helper in a real 1DM APK when one is given:
+     * DOWNROUTE_TEST_1DM_APK=/path/1dm.apk ./gradlew test
+     */
+    @Test
+    public void findsOneDmFolderHelper() {
+        String apk = System.getenv("DOWNROUTE_TEST_1DM_APK");
+        Assume.assumeTrue(apk != null && new File(apk).isFile());
+        DexProbe.Found f = DexProbe.findMethod(Collections.singletonList(apk), "LLLIZ",
+                "/Compressed", "/Programs");
+        assertTrue("helper not found or not unique", f != null);
+        System.out.println("1DM helper: " + f.className + "." + f.name + " "
+                + String.join(",", f.params));
+        assertTrue(f.isStatic);
+        assertEquals(4, f.params.length);
+        assertEquals("Landroid/content/Context;", f.params[0]);
+        assertEquals("Ljava/lang/String;", f.params[1]);
+        assertEquals("I", f.params[2]);
+        assertEquals("Z", f.params[3]);
+    }
+
+    @Test
+    public void noApkFindsNothing() {
+        assertEquals(null, DexProbe.findMethod(Collections.emptyList(), "LLLIZ", "/Compressed"));
+    }
 }

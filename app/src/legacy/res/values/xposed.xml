@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Browsers LSPosed pre-selects when the module is enabled. Any other app can be ticked. -->
+    <!-- Apps LSPosed pre-selects when the module is enabled. Any other app can be ticked. -->
     <string-array name="xposed_scope">
         <item>com.brave.browser</item>
         <item>com.brave.browser_beta</item>
@@ -11,5 +11,8 @@
         <item>com.kiwibrowser.browser</item>
         <item>com.duckduckgo.mobile.android</item>
         <item>mark.via.gp</item>
+        <!-- 1DM: only so "Save to Download" can set the folder in 1DM's own window. -->
+        <item>idm.internet.download.manager.plus</item>
+        <item>idm.internet.download.manager</item>
     </string-array>
 </resources>

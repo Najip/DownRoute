@@ -60,7 +60,7 @@ final class LogReport {
                 .append(", ").append(s.allFiles ? "all files" : s.extensions.size() + " file types")
                 .append(s.minSizeBytes > 0 ? ", min " + (s.minSizeBytes >> 20) + " MB" : "")
                 .append(", login ").append(s.sendHeaders ? "sent" : "not sent")
-                .append(s.saveToDownload ? ", save to Download" : "")
+                .append(s.saveToDownload ? (s.saveByType ? ", save to Download by type" : ", save to Download") : "")
                 .append(s.ask ? ", ask" : "")
                 .append(", logging ").append(s.logging ? "on" : "errors only").append('\n');
 

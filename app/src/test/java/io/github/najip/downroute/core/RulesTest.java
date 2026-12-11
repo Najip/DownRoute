@@ -96,6 +96,23 @@ public class RulesTest {
     }
 
     @Test
+    public void typeFoldersLikeOneDm() {
+        assertEquals("Compressed", Downloaders.typeFolder("zip"));
+        assertEquals("Programs", Downloaders.typeFolder("apk"));
+        assertEquals("Videos", Downloaders.typeFolder("mkv"));
+        assertEquals("Others", Downloaders.typeFolder("ko"));
+        assertEquals("Others", Downloaders.typeFolder(""));
+        assertEquals("Photos", Downloaders.typeFolder("jpg"));
+        assertEquals("Subtitles", Downloaders.typeFolder("srt"));
+        assertEquals("Torrents", Downloaders.typeFolder("torrent"));
+    }
+
+    @Test
+    public void typeFoldersByDefault() {
+        assertTrue(Settings.defaults().saveByType);
+    }
+
+    @Test
     public void parsing() {
         assertEquals(Settings.parseExtensions("zip rar 7z"), Settings.parseExtensions(" .ZIP, *.rar;7z "));
         assertEquals(Arrays.asList("drive.google.com", "mega.nz"),

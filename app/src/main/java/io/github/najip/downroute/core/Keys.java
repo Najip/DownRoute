@@ -20,6 +20,8 @@ public final class Keys {
     public static final String TOAST = "toast";
     /** Downloads land in /sdcard/Download instead of the downloader's own (per-type) folders. */
     public static final String SAVE_TO_DOWNLOAD = "save_to_download";
+    /** With SAVE_TO_DOWNLOAD: keep the type folders (Download/Compressed...) instead of Download only. */
+    public static final String SAVE_BY_TYPE = "save_by_type";
     /** Logging switch: on, the browsers note what happens to each download; off, only errors. */
     public static final String LOGGING = "logging";
     /** Custom User-Agent for the downloader; empty = the browser's own. */

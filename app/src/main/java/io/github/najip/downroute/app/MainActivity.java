@@ -118,9 +118,28 @@ public class MainActivity extends AppCompatActivity {
         String moved = Mover.lastLine(this);
         toggle(c, "Save to /sdcard/Download",
                 "Instead of the download manager's own folders. ADM saves there directly. 1DM "
-                        + "saves to its type folders, and DownRoute moves the finished file (needs root)"
+                        + "too when 1DM is ticked in DownRoute's LSPosed scope: its own window then "
+                        + "shows the real folder. Otherwise DownRoute moves the finished file (needs root)"
                         + (s.saveToDownload && moved != null ? "\nLast: " + moved : ""),
                 Keys.SAVE_TO_DOWNLOAD, false);
+        if (s.saveToDownload) {
+            String d = Downloaders.downloadDir().replaceFirst("^/storage/emulated/0", "/sdcard");
+            item(c, "Folders", s.saveByType
+                            ? "Keep type folders: " + d + "/Compressed, /Programs, /Videos…"
+                            : "Download only: everything in " + d,
+                    v -> new MaterialAlertDialogBuilder(this)
+                            .setTitle("Folders")
+                            .setSingleChoiceItems(new String[] {
+                                    "Download only",
+                                    "Keep type folders (1DM/Compressed becomes Download/Compressed)"},
+                                    s.saveByType ? 1 : 0, (dlg, which) -> {
+                                        dlg.dismiss();
+                                        prefs.edit().putBoolean(Keys.SAVE_BY_TYPE, which == 1).apply();
+                                        changed();
+                                    })
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show());
+        }
         item(c, "Send a test download",
                 "Downloads " + TEST_FILE + ", a small file listing what the download manager "
                         + "sent. If it contains " + TEST_COOKIE + ", downloads that need a login will work",
@@ -592,8 +611,11 @@ public class MainActivity extends AppCompatActivity {
         String[] names = new String[apps.size()];
         boolean[] checked = new boolean[apps.size()];
         for (int i = 0; i < apps.size(); i++) {
-            names[i] = appLabel(apps.get(i));
-            checked[i] = true;
+            // A download manager (1DM, in scope for its folder) loses its running downloads
+            // when stopped, so it is only restarted when ticked by hand.
+            boolean dm = Downloaders.isOneDm(apps.get(i));
+            names[i] = appLabel(apps.get(i)) + (dm ? " (stops its running downloads)" : "");
+            checked[i] = !dm;
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Restart scoped apps")

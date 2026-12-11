@@ -33,6 +33,8 @@ public final class Settings {
     public final String userAgent;
     /** Save to /sdcard/Download instead of the downloader's own folders. */
     public final boolean saveToDownload;
+    /** With saveToDownload: Download/<type folder> (Compressed, Programs...) instead of Download. */
+    public final boolean saveByType;
     /** Note every decision in the log (errors are always noted). */
     public final boolean logging;
 
@@ -41,6 +43,16 @@ public final class Settings {
             boolean sendHeaders, boolean toast, boolean engineWebView,
             boolean engineDownloadManager, String userAgent, boolean saveToDownload,
             boolean logging) {
+        this(enabled, downloader, allFiles, extensions, minSizeBytes, excludedHosts, ask, incognito,
+                sendHeaders, toast, engineWebView, engineDownloadManager, userAgent, saveToDownload,
+                logging, true); // type folders are the default
+    }
+
+    public Settings(boolean enabled, String downloader, boolean allFiles, Set<String> extensions,
+            long minSizeBytes, List<String> excludedHosts, boolean ask, boolean incognito,
+            boolean sendHeaders, boolean toast, boolean engineWebView,
+            boolean engineDownloadManager, String userAgent, boolean saveToDownload,
+            boolean logging, boolean saveByType) {
         this.enabled = enabled;
         this.downloader = downloader == null ? "" : downloader;
         this.allFiles = allFiles;
@@ -56,6 +68,7 @@ public final class Settings {
         this.userAgent = userAgent == null ? "" : userAgent.trim();
         this.saveToDownload = saveToDownload;
         this.logging = logging;
+        this.saveByType = saveByType;
     }
 
     public static Settings defaults() {
@@ -81,7 +94,8 @@ public final class Settings {
                     p.getBoolean(Keys.ENGINE_DM, true),
                     p.getString(Keys.USER_AGENT, ""),
                     p.getBoolean(Keys.SAVE_TO_DOWNLOAD, false),
-                    p.getBoolean(Keys.LOGGING, true));
+                    p.getBoolean(Keys.LOGGING, true),
+                    p.getBoolean(Keys.SAVE_BY_TYPE, true));
         } catch (RuntimeException e) {
             // A value of the wrong type (hand-edited file, older version): fall back, never crash
             // the browser over a setting.

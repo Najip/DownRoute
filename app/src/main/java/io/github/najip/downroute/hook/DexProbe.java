@@ -183,6 +183,122 @@ final class DexProbe {
     }
 
     // -------------------------------------------------------------------------------------------
+    // Finding one method by the strings it uses
+
+    /** A method found by {@link #findMethod}: enough to look it up again with reflection. */
+    static final class Found {
+        String className;
+        String name;
+        boolean isStatic;
+        /** Dex type descriptors of the parameters, such as "Landroid/content/Context;" or "I". */
+        String[] params;
+        /** How many methods matched. Only exactly one is trusted. */
+        int matches;
+    }
+
+    /**
+     * Finds the one method whose code loads every string in {@code needles} and whose shape
+     * ("shorty": return type, then each parameter, L for any object) is {@code shorty}.
+     * Returns null when none or more than one match, so a changed app is never hooked blindly.
+     */
+    static Found findMethod(List<String> apks, String shorty, String... needles) {
+        Found out = new Found();
+        for (String apk : apks) {
+            if (apk == null) continue;
+            try (ZipFile zip = new ZipFile(apk)) {
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry e = entries.nextElement();
+                    if (!e.getName().matches("classes\\d*\\.dex")) continue;
+                    try (InputStream in = zip.getInputStream(e)) {
+                        findInDex(readAll(in, e.getSize()), shorty, needles, out);
+                    }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // An unreadable split must not stop the others.
+            }
+        }
+        return out.matches == 1 ? out : null;
+    }
+
+    static void findInDex(byte[] d, String shorty, String[] needles, Found out) {
+        try {
+            int stringIdsSize = i32(d, 0x38), stringIdsOff = i32(d, 0x3C);
+            int typeIdsOff = i32(d, 0x44);
+            int protoIdsOff = i32(d, 0x4C);
+            int methodIdsOff = i32(d, 0x5C);
+            int classDefsSize = i32(d, 0x60), classDefsOff = i32(d, 0x64);
+
+            // Most dex files lack the strings entirely: skip those without looking at code.
+            int[] idx = new int[needles.length];
+            byte[][] want = new byte[needles.length][];
+            for (int n = 0; n < needles.length; n++) {
+                idx[n] = -1;
+                want[n] = needles[n].getBytes(StandardCharsets.US_ASCII);
+            }
+            int left = needles.length;
+            for (int i = 0; i < stringIdsSize && left > 0; i++) {
+                int[] pos = {i32(d, stringIdsOff + i * 4)};
+                int len = uleb(d, pos);
+                for (int n = 0; n < needles.length; n++) {
+                    if (idx[n] < 0 && len == want[n].length && matches(d, pos[0], want[n])) {
+                        idx[n] = i;
+                        left--;
+                    }
+                }
+            }
+            if (left > 0) return;
+
+            for (int c = 0; c < classDefsSize; c++) {
+                int classDataOff = i32(d, classDefsOff + c * 32 + 24);
+                if (classDataOff == 0) continue;
+                int[] pos = {classDataOff};
+                int staticFields = uleb(d, pos), instanceFields = uleb(d, pos);
+                int directMethods = uleb(d, pos), virtualMethods = uleb(d, pos);
+                for (int f = 0; f < staticFields + instanceFields; f++) {
+                    uleb(d, pos);
+                    uleb(d, pos);
+                }
+                for (int list = 0; list < 2; list++) {
+                    int count = list == 0 ? directMethods : virtualMethods;
+                    int methodIdx = 0;
+                    for (int k = 0; k < count; k++) {
+                        methodIdx += uleb(d, pos);
+                        int access = uleb(d, pos);
+                        int codeOff = uleb(d, pos);
+                        if (codeOff == 0) continue;
+                        int insnsSize = i32(d, codeOff + 12);
+                        boolean all = true;
+                        for (int n = 0; n < idx.length && all; n++) {
+                            all = loadsString(d, codeOff + 16, insnsSize, idx[n]);
+                        }
+                        if (!all) continue;
+                        int m = methodIdsOff + methodIdx * 8;
+                        int classIdx = u16(d, m), protoIdx = u16(d, m + 2), nameIdx = i32(d, m + 4);
+                        int proto = protoIdsOff + protoIdx * 12;
+                        if (!shorty.equals(string(d, stringIdsOff, i32(d, proto)))) continue;
+                        out.matches++;
+                        String descriptor = string(d, stringIdsOff, i32(d, typeIdsOff + classIdx * 4));
+                        out.className = descriptor.substring(1, descriptor.length() - 1)
+                                .replace('/', '.');
+                        out.name = string(d, stringIdsOff, nameIdx);
+                        out.isStatic = (access & 0x8) != 0;
+                        int paramsOff = i32(d, proto + 8);
+                        int size = paramsOff == 0 ? 0 : i32(d, paramsOff);
+                        out.params = new String[size];
+                        for (int p = 0; p < size; p++) {
+                            int typeIdx = u16(d, paramsOff + 4 + p * 2);
+                            out.params[p] = string(d, stringIdsOff, i32(d, typeIdsOff + typeIdx * 4));
+                        }
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Malformed or unexpected dex: keep whatever was found so far.
+        }
+    }
+
+    // -------------------------------------------------------------------------------------------
     // Primitive readers
 
     private static String string(byte[] d, int stringIdsOff, int idx) {

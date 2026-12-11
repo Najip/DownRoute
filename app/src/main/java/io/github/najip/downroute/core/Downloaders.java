@@ -86,7 +86,7 @@ public final class Downloaders {
                     // Not installed, entry point missing or not exported: try the next form/app.
                     continue;
                 }
-                if (s.saveToDownload && is1dm(pkg)) requestMove(context, pkg, r);
+                if (s.saveToDownload && is1dm(pkg)) requestMove(context, pkg, r, s.saveByType);
                 return pkg;
             }
         }
@@ -102,13 +102,16 @@ public final class Downloaders {
 
     /**
      * 1DM takes no save folder from other apps (its hand-off only knows name, referrer,
-     * User-Agent, cookies and headers), so it saves into its own per-type folders. DownRoute's
-     * app is asked to move the finished file to Download with root. The browser cannot reach
+     * User-Agent, cookies and headers). With 1DM in DownRoute's scope, the hook inside 1DM
+     * (OneDmFolder) makes 1DM save to Download itself. Without it, 1DM saves into its own
+     * per-type folders, and DownRoute's app moves the finished file to Download with root.
+     * The move is always requested: the watch ends by itself when the file shows up in Download
+     * directly, so it is only a fallback. The browser cannot reach
      * DownRoute's app any other way (Android hides apps from each other), but it can start one
      * of its activities, as it starts the downloader: a screen-less one that only starts the
      * watch and closes.
      */
-    private static void requestMove(Context context, String pkg, DownloadRequest r) {
+    private static void requestMove(Context context, String pkg, DownloadRequest r, boolean byType) {
         if (r.fileName == null || r.fileName.isEmpty()) return; // nothing to look for
         Intent i = new Intent();
         i.setComponent(new ComponentName(BuildConfig.APPLICATION_ID,
@@ -116,6 +119,7 @@ public final class Downloaders {
         i.putExtra(EXTRA_MOVE_PACKAGE, pkg);
         i.putExtra(EXTRA_MOVE_NAME, r.fileName);
         i.putExtra(EXTRA_MOVE_SINCE, System.currentTimeMillis());
+        i.putExtra(EXTRA_MOVE_BY_TYPE, byType);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
                 | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
@@ -128,6 +132,55 @@ public final class Downloaders {
     public static final String EXTRA_MOVE_PACKAGE = "pkg";
     public static final String EXTRA_MOVE_NAME = "name";
     public static final String EXTRA_MOVE_SINCE = "since";
+    public static final String EXTRA_MOVE_BY_TYPE = "by_type";
+
+    /** Marks a 1DM hand-off from DownRoute: the folder to save into (see OneDmFolder). */
+    public static final String EXTRA_FOLDER = BuildConfig.APPLICATION_ID + ".FOLDER";
+    /** With EXTRA_FOLDER: true keeps 1DM's type folder (Download/Compressed), false Download only. */
+    public static final String EXTRA_BY_TYPE = BuildConfig.APPLICATION_ID + ".BY_TYPE";
+
+    /**
+     * Type folder for a file, named like 1DM's own (Compressed, Programs, Videos, Music,
+     * Documents, Photos, Subtitles, Torrents, Others). Used for ADM, which takes a folder with the link: its own type
+     * sorting cannot be read, so the same names as 1DM's are used. For 1DM the real folder it
+     * chose is kept instead (see the app's Mover).
+     */
+    public static String typeFolder(String ext) {
+        if (ext == null || ext.isEmpty()) return "Others";
+        switch (ext) {
+            case "zip": case "rar": case "7z": case "tar": case "gz": case "tgz": case "bz2":
+            case "xz": case "zst": case "iso": case "img": case "bin":
+                return "Compressed";
+            case "apk": case "apks": case "apkm": case "xapk": case "exe": case "msi": case "dmg":
+            case "deb": case "rpm": case "appimage":
+                return "Programs";
+            case "mp4": case "mkv": case "webm": case "avi": case "mov": case "m4v": case "flv":
+            case "wmv": case "ts": case "3gp":
+                return "Videos";
+            case "mp3": case "flac": case "m4a": case "wav": case "ogg": case "opus": case "aac":
+                return "Music";
+            case "pdf": case "epub": case "mobi": case "doc": case "docx": case "xls": case "xlsx":
+            case "ppt": case "pptx": case "txt": case "cbz": case "cbr":
+                return "Documents";
+            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "heic": case "bmp":
+                return "Photos";
+            case "srt": case "vtt": case "ass": case "ssa": case "sub":
+                return "Subtitles";
+            case "torrent":
+                return "Torrents";
+            default:
+                return "Others";
+        }
+    }
+
+    /** Folder ADM saves into when the override is on. */
+    static String admFolder(DownloadRequest r, Settings s) {
+        if (!s.saveByType) return downloadDir();
+        String ext = Urls.extension(r.fileName);
+        if (ext.isEmpty()) ext = Urls.pathExtension(r.url);
+        if (ext.isEmpty() && r.mimeExtension != null) ext = r.mimeExtension;
+        return downloadDir() + "/" + typeFolder(ext);
+    }
 
     public static boolean isOneDm(String pkg) {
         return pkg != null && is1dm(pkg);
@@ -152,6 +205,12 @@ public final class Downloaders {
             i.addCategory(Intent.CATEGORY_BROWSABLE);
             i.setData(uri);
             if (hasName) i.putExtra("extra_filename", r.fileName);
+            if (s.saveToDownload) {
+                // Read only by DownRoute's hook inside 1DM (when 1DM is in scope); 1DM itself
+                // ignores extras it does not know.
+                i.putExtra(EXTRA_FOLDER, downloadDir());
+                i.putExtra(EXTRA_BY_TYPE, s.saveByType);
+            }
             if (notEmpty(r.referer)) i.putExtra("extra_referer", r.referer);
             if (withHeaders) {
                 if (notEmpty(r.userAgent)) i.putExtra("extra_useragent", r.userAgent);
@@ -177,7 +236,7 @@ public final class Downloaders {
             add.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
             add.putExtra("com.dv.get.ACTION_LIST_ADD", hasName ? r.url + "<info>" + r.fileName : r.url);
             // ADM takes the folder with the link, straight into it, no per-type sorting.
-            if (s.saveToDownload) add.putExtra("com.dv.get.ACTION_LIST_PATH", downloadDir());
+            if (s.saveToDownload) add.putExtra("com.dv.get.ACTION_LIST_PATH", admFolder(r, s));
             if (!h.isEmpty()) add.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
             out.add(add);
 
@@ -186,7 +245,7 @@ public final class Downloaders {
             edit.setComponent(new ComponentName(pkg, pkg + ".AEditor"));
             edit.putExtra(Intent.EXTRA_TEXT, r.url);
             if (hasName) edit.putExtra("com.android.extra.filename", r.fileName);
-            if (s.saveToDownload) edit.putExtra("com.dv.get.ACTION_LIST_PATH", downloadDir());
+            if (s.saveToDownload) edit.putExtra("com.dv.get.ACTION_LIST_PATH", admFolder(r, s));
             if (!h.isEmpty()) edit.putExtra("android.media.intent.extra.HTTP_HEADERS", h);
             out.add(edit);
         }
