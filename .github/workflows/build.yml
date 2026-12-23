@@ -37,25 +37,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # GitHub's runner first. When GitHub does not start it (for example when the account's
-  # Actions minutes or spending limit are used up) or the build fails, the same build runs again
-  # on the self-hosted PC. Pull requests never go to the PC: a public repository must not run
-  # other people's code on a private machine.
+  # GitHub's runner only: this repo is public, so no job runs on a private machine.
   github:
     uses: ./.github/workflows/build-job.yml
     secrets: inherit
     with:
       runs_on: '"ubuntu-latest"'
-      mode: ${{ inputs.mode }}
-      tag: ${{ inputs.tag }}
-
-  self-hosted:
-    needs: github
-    if: ${{ always() && needs.github.result == 'failure' && github.event_name != 'pull_request' }}
-    uses: ./.github/workflows/build-job.yml
-    secrets: inherit
-    with:
-      runs_on: '["self-hosted"]'
-      self_hosted: true
       mode: ${{ inputs.mode }}
       tag: ${{ inputs.tag }}
